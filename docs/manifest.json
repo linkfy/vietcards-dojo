@@ -1,0 +1,26 @@
+{
+  "name": "VietCards Dojo",
+  "short_name": "VietCards",
+  "description": "Juego vertical de cartas e incremental para aprender vietnamita con pronunciación neuronal.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e2922",
+  "theme_color": "#114b3c",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "assets/images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/images/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

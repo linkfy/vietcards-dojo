@@ -1,0 +1,12 @@
+{
+  "name": "vietcards-dojo",
+  "version": "1.0.0",
+  "description": "Juego vertical tipo cartas e incremental para aprender vietnamita con audio neuronal",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}

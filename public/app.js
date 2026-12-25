@@ -463,6 +463,7 @@
       hintRevealed: false,
       challenge: null,
       feedback: null,
+      awaitingNext: false,
       hand: [],
       finished: null, // 'win' | 'lose'
       enemyHit: false,
@@ -610,8 +611,7 @@
       persist();
       updateHud();
     } else {
-      battle.turn += 1;
-      rollChallenge();
+      battle.awaitingNext = true;
       persist();
     }
     render();
@@ -694,8 +694,7 @@
           tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
         };
         if (!checkVictory(gym)) {
-          battle.turn += 1;
-          rollChallenge();
+          battle.awaitingNext = true;
           persist();
         }
         render();
@@ -750,8 +749,7 @@
           tones: target.tones,
         };
         if (!checkVictory(gym)) {
-          battle.turn += 1;
-          rollChallenge();
+          battle.awaitingNext = true;
           persist();
         }
         render();
@@ -796,8 +794,7 @@
         tones: [answer.tone],
       };
       if (!checkVictory(gym)) {
-        battle.turn += 1;
-        rollChallenge();
+        battle.awaitingNext = true;
         persist();
       }
       render();
@@ -816,6 +813,8 @@
   // ---------------- VIEW RENDERERS ----------------
   function render() {
     updateHud();
+    const appEl = document.getElementById('app');
+    if (appEl) appEl.classList.toggle('in-battle', currentTab === 'battle' && !!battle);
     const main = document.getElementById('main-view');
     if (currentTab === 'battle') {
       if (battle) {
@@ -905,12 +904,15 @@
     const eHpCls = ePct < 28 ? 'low' : ePct < 58 ? 'mid' : '';
     const pHpCls = pPct < 28 ? 'low' : pPct < 58 ? 'mid' : '';
 
-    let middleHtml = '';
-    let bottomHtml = '';
+    let pinnedPromptHtml = '';
+    let pinnedTrayHtml = '';
+    let scrollAreaHtml = '';
+    let promptAudio = '';
+    let promptFallback = '';
 
     if (battle.finished === 'win') {
       const rw = battle.winRewards;
-      middleHtml = `<div class="feedback-card ok" style="text-align:center;padding:16px">
+      scrollAreaHtml = `<div class="feedback-card ok" style="text-align:center;padding:16px">
         <div style="font-size:32px">${gym.badgeIco}</div>
         <h3 style="margin:4px 0;font-family:var(--font-display);font-size:20px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
         <p style="margin:4px 0 10px;font-size:12.5px;color:#3c544a">${rw.firstTime ? `Has ganado la <strong>${esc(gym.badge)}</strong>.` : '¡Gran repaso!'}<br>${esc(gym.unlockHint)}</p>
@@ -926,7 +928,7 @@
       </div>`;
     } else if (battle.finished === 'lose') {
       const lr = battle.loseRewards || { w: 0, d: 0 };
-      middleHtml = `<div class="feedback-card bad" style="text-align:center;padding:16px">
+      scrollAreaHtml = `<div class="feedback-card bad" style="text-align:center;padding:16px">
         <h3 style="margin:4px 0;font-family:var(--font-display);font-size:20px;color:#96231a">Derrota en ${esc(gym.city)}</h3>
         <p style="margin:4px 0 10px;font-size:12.5px;color:#553532">Los profesores vietnamitas no perdonan errores. Mejora tus cartas, entrena en el Dojo y vuelve a intentarlo.</p>
         <div style="display:flex;justify-content:center;gap:8px;margin-bottom:12px">
@@ -938,27 +940,42 @@
           <button type="button" class="btn btn-crimson" id="btn-battle-retry">Reintentar</button>
         </div>
       </div>`;
+    } else if (battle.awaitingNext && battle.feedback) {
+      const fb = battle.feedback;
+      scrollAreaHtml = `<div class="feedback-card ${fb.ok ? 'ok' : 'bad'}" style="padding:12px">
+        <div class="fb-head">
+          <span class="fb-title">${esc(fb.title)}</span>
+          <span class="chip">Turno ${battle.turn}</span>
+        </div>
+        <div class="fb-vi">${esc(fb.vi)}</div>
+        <div class="fb-detail"><strong>Literal:</strong> ${esc(fb.literal)}</div>
+        <div class="fb-detail"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
+        ${fb.phonetic ? `<div class="fb-detail"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
+        ${fb.audio ? `<div class="audio-row" style="margin:8px 0 10px">
+          <button type="button" class="audio-btn" id="btn-fb-audio">▶ Normal (1.0x)</button>
+          <button type="button" class="audio-btn slow" id="btn-fb-slow">🐢 Lento (0.72x)</button>
+        </div>` : ''}
+        <button type="button" class="btn btn-gold btn-block" id="btn-next-turn">Siguiente turno →</button>
+      </div>`;
     } else {
-      // Prompt Card
+      // Active turn: compact pinned Prompt Card (with inline audio buttons)
       let promptLabel = '';
       let promptText = '';
-      let promptAudio = '';
-      let promptFallback = '';
 
       if (ch.kind === 'trap') {
-        promptLabel = '🎧 Trampa de Tonos';
+        promptLabel = `🎧 Trampa · T${battle.turn}`;
         promptText = ch.trap.prompt;
         promptAudio = ch.answer.audio;
         promptFallback = ch.answer.vi;
       } else if (ch.kind === 'recipe') {
-        promptLabel = ch.audioOnly ? '🎧 Escucha y Fusiona la Frase' : `✨ Fusiona ${ch.recipe.cards.length} Cartas`;
+        promptLabel = ch.audioOnly ? `🎧 Escucha (${ch.recipe.cards.length} cartas) · T${battle.turn}` : `✨ Fusiona ${ch.recipe.cards.length} cartas · T${battle.turn}`;
         promptText = ch.audioOnly
           ? 'Escucha la frase neuronal y ármala en orden:'
           : `¿Cómo se dice: «${ch.recipe.spoken}»?`;
         promptAudio = ch.recipe.audio;
         promptFallback = ch.recipe.vi;
       } else {
-        promptLabel = ch.audioOnly ? '🎧 Escucha la Palabra' : '📜 Traduce la Carta';
+        promptLabel = ch.audioOnly ? `🎧 Escucha · T${battle.turn}` : `📜 Traduce · T${battle.turn}`;
         promptText = ch.audioOnly
           ? 'Escucha el audio y toca la carta correcta:'
           : `Elige: «${ch.card.spoken}»`;
@@ -966,39 +983,20 @@
         promptFallback = ch.card.vi;
       }
 
-      middleHtml = `<div class="prompt-card">
+      pinnedPromptHtml = `<div class="prompt-card">
         <div class="prompt-header">
           <span class="prompt-type-lbl">${promptLabel}</span>
-          <span class="chip">Turno ${battle.turn}</span>
+          <div class="prompt-inline-audio">
+            <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
+            <button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Reproducir lento (0.72x)">🐢</button>
+          </div>
         </div>
         <p class="prompt-target ${ch.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
-        <div class="prompt-footer">
-          <div class="audio-row">
-            <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Escuchar</button>
-            <button type="button" class="audio-btn slow" id="btn-prompt-slow">🐢 Lento</button>
-          </div>
-          ${ch.kind === 'recipe' ? `<span class="chip chip-gold">${ch.recipe.cards.length} cartas en orden</span>` : ''}
-        </div>
       </div>`;
 
-      // Educational Feedback from previous turn
-      if (battle.feedback) {
-        const fb = battle.feedback;
-        middleHtml += `<div class="feedback-card ${fb.ok ? 'ok' : 'bad'}">
-          <div class="fb-head">
-            <span class="fb-title">${esc(fb.title)}</span>
-            ${fb.audio ? `<button type="button" class="audio-btn btn-sm" id="btn-fb-audio" style="padding:3px 8px;font-size:10.5px">▶ Oír</button>` : ''}
-          </div>
-          <div class="fb-vi">${esc(fb.vi)}</div>
-          <div class="fb-detail"><strong>Literal:</strong> ${esc(fb.literal)}</div>
-          <div class="fb-detail"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
-          ${fb.phonetic ? `<div class="fb-detail"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
-        </div>`;
-      }
-
-      // Bottom interactive zone
+      // Bottom interactive zone: Tray pinned above scrollable cards
       if (ch.kind === 'trap') {
-        bottomHtml = `<div class="trap-grid">
+        scrollAreaHtml = `<div class="trap-grid">
           ${ch.trap.options.map((opt, i) => `
             <button type="button" class="trap-btn" data-trap-idx="${i}">
               <span class="trap-vi">${esc(opt.vi)}</span>
@@ -1009,10 +1007,10 @@
       } else {
         const slotCount = ch.kind === 'recipe' ? ch.recipe.cards.length : 2;
         const matched = findExactRecipe(battle.slots);
-        bottomHtml = `
+        pinnedTrayHtml = `
           <div class="fusion-tray">
             <div class="tray-head">
-              <span>${matched ? `✨ Fusión: ${esc(matched.vi)} (${matched.powerMult}×)` : 'Bandeja de Combinación'}</span>
+              <span>${matched ? `✨ ${esc(matched.vi)} (${matched.powerMult}×)` : 'Combinación en orden'}</span>
               <span>⚡ ${battle.focus}/${battle.maxFocus}</span>
             </div>
             <div class="tray-slots" style="grid-template-columns:repeat(${slotCount},1fr)">
@@ -1031,82 +1029,132 @@
               <button type="button" class="btn btn-gold btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>⚔ Atacar</button>
               <button type="button" class="btn btn-soft btn-sm" id="btn-clear-slots">Limpiar</button>
               <button type="button" class="btn btn-soft btn-sm" id="btn-hint" title="Gasta 1 ⚡ para revelar pistas">💡</button>
-              <button type="button" class="btn btn-primary btn-sm" id="btn-heal" title="Café Sữa Đá: +32 HP por 1 ⚡">☕</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-heal" title="Café Sữa Đá: +HP por 1 ⚡">☕</button>
             </div>
           </div>
-
-          <div class="hand-grid">
-            ${battle.hand.map((cid) => {
-              const card = CARDS_MAP[cid];
-              const selectedIdx = battle.slots.indexOf(cid);
-              return renderWordCard(card, { selectedIdx, hideHint: hideHints });
-            }).join('')}
-          </div>
         `;
-      }
 
-      // Wire audio metadata
-      setTimeout(() => {
-        const pa = document.getElementById('btn-prompt-audio');
-        const ps = document.getElementById('btn-prompt-slow');
-        const fa = document.getElementById('btn-fb-audio');
-        if (pa) pa.onclick = () => playNeuralAudio(promptAudio, 1.0, pa, promptFallback);
-        if (ps) ps.onclick = () => playNeuralAudio(promptAudio, 0.72, ps, promptFallback);
-        if (fa && battle.feedback && battle.feedback.audio) {
-          fa.onclick = () => playNeuralAudio(battle.feedback.audio, 1.0, fa, battle.feedback.vi);
-        }
-      }, 0);
+        scrollAreaHtml = `<div class="hand-grid">
+          ${battle.hand.map((cid) => {
+            const card = CARDS_MAP[cid];
+            const selectedIdx = battle.slots.indexOf(cid);
+            return renderWordCard(card, { selectedIdx, hideHint: hideHints });
+          }).join('')}
+        </div>`;
+      }
     }
 
     main.innerHTML = `<div class="view-pad battle-pad">
-      <div class="battle-topbar">
-        <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Gimnasios</button>
-        <span class="chip chip-jade">${esc(gym.city)}</span>
-        <span class="chip ${battle.streak >= 2 ? 'chip-gold' : ''}">Racha ${battle.streak}</span>
+      <div class="battle-pinned">
+        <div class="battle-topbar">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Salir</button>
+          <span class="chip chip-jade">${esc(gym.city)}</span>
+          <div style="display:flex;align-items:center;gap:4px">
+            ${battle.feedback && !battle.awaitingNext && !battle.finished ? `<button type="button" class="btn btn-soft btn-sm" id="btn-last-fb" title="Ver explicación del turno anterior" style="padding:4px 7px">📖</button>` : ''}
+            <span class="chip ${battle.streak >= 2 ? 'chip-gold' : ''}">Racha ${battle.streak}</span>
+          </div>
+        </div>
+
+        <div class="arena-box">
+          <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
+          <div class="arena-shade"></div>
+
+          <div class="fighter-hud enemy-hud">
+            <div class="fh-row">
+              <span class="fh-name">${esc(gym.name)}</span>
+              <span class="fh-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
+            </div>
+            <div class="hp-track"><div class="hp-fill ${eHpCls}" style="width:${ePct}%"></div></div>
+            <div class="fh-status">
+              ${gym.shield ? `<span class="fh-tag shield">🛡 Escudo</span>` : ''}
+              ${battle.phase2Active ? `<span class="fh-tag phase2">🔥 Fase 2</span>` : ''}
+            </div>
+          </div>
+
+          <div class="enemy-sprite-wrap ${battle.enemyHit ? 'anim-hit' : ''} ${battle.phase2Active ? 'phase2-glow' : ''}">
+            <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
+          </div>
+
+          <div class="player-sprite-wrap ${battle.playerHit ? 'anim-hit' : ''}">
+            <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
+          </div>
+
+          <div class="fighter-hud player-hud">
+            <div class="fh-row">
+              <span class="fh-name">Tú</span>
+              <span class="fh-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
+            </div>
+            <div class="hp-track"><div class="hp-fill ${pHpCls}" style="width:${pPct}%"></div></div>
+            <div class="fh-status">
+              <span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>
+              ${battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}
+            </div>
+          </div>
+
+          ${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}
+        </div>
+
+        ${pinnedPromptHtml}
+        ${pinnedTrayHtml}
       </div>
 
-      <div class="arena-box">
-        <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
-        <div class="arena-shade"></div>
-
-        <div class="fighter-hud enemy-hud">
-          <div class="fh-row">
-            <span class="fh-name">${esc(gym.name)}</span>
-            <span class="fh-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
-          </div>
-          <div class="hp-track"><div class="hp-fill ${eHpCls}" style="width:${ePct}%"></div></div>
-          <div class="fh-status">
-            ${gym.shield ? `<span class="fh-tag shield">🛡 Escudo</span>` : ''}
-            ${battle.phase2Active ? `<span class="fh-tag phase2">🔥 Fase 2</span>` : ''}
-          </div>
-        </div>
-
-        <div class="enemy-sprite-wrap ${battle.enemyHit ? 'anim-hit' : ''} ${battle.phase2Active ? 'phase2-glow' : ''}">
-          <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
-        </div>
-
-        <div class="player-sprite-wrap ${battle.playerHit ? 'anim-hit' : ''}">
-          <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
-        </div>
-
-        <div class="fighter-hud player-hud">
-          <div class="fh-row">
-            <span class="fh-name">Tú</span>
-            <span class="fh-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
-          </div>
-          <div class="hp-track"><div class="hp-fill ${pHpCls}" style="width:${pPct}%"></div></div>
-          <div class="fh-status">
-            <span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>
-            ${battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}
-          </div>
-        </div>
-
-        ${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}
+      <div class="battle-hand-scroll">
+        ${scrollAreaHtml}
       </div>
-
-      ${middleHtml}
-      ${bottomHtml}
     </div>`;
+
+    const pa = document.getElementById('btn-prompt-audio');
+    const ps = document.getElementById('btn-prompt-slow');
+    const fa = document.getElementById('btn-fb-audio');
+    const fs = document.getElementById('btn-fb-slow');
+    if (pa) pa.onclick = () => playNeuralAudio(promptAudio, 1.0, pa, promptFallback);
+    if (ps) ps.onclick = () => playNeuralAudio(promptAudio, 0.72, ps, promptFallback);
+    if (fa && battle.feedback && battle.feedback.audio) {
+      fa.onclick = () => playNeuralAudio(battle.feedback.audio, 1.0, fa, battle.feedback.vi);
+    }
+    if (fs && battle.feedback && battle.feedback.audio) {
+      fs.onclick = () => playNeuralAudio(battle.feedback.audio, 0.72, fs, battle.feedback.vi);
+    }
+
+    const nextTurnBtn = document.getElementById('btn-next-turn');
+    if (nextTurnBtn) {
+      nextTurnBtn.onclick = () => {
+        battle.awaitingNext = false;
+        battle.turn += 1;
+        rollChallenge();
+        render();
+      };
+    }
+
+    const lastFbBtn = document.getElementById('btn-last-fb');
+    if (lastFbBtn && battle.feedback) {
+      lastFbBtn.onclick = () => {
+        const fb = battle.feedback;
+        openModal(`
+          <div class="modal-head">
+            <div>
+              <span class="chip ${fb.ok ? 'chip-jade' : 'chip-danger'}">${esc(fb.title)}</span>
+              <h2 class="modal-vi" style="font-size:22px;margin-top:4px">${esc(fb.vi)}</h2>
+            </div>
+            <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+          </div>
+          <div class="meaning-box">
+            <div class="meaning-row"><strong>Literal:</strong> ${esc(fb.literal)}</div>
+            <div class="meaning-row"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
+            ${fb.phonetic ? `<div class="meaning-row"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
+          </div>
+          ${fb.audio ? `<div class="audio-row">
+            <button type="button" class="audio-btn" id="modal-fb-audio">▶ Normal</button>
+            <button type="button" class="audio-btn slow" id="modal-fb-slow">🐢 Lento</button>
+          </div>` : ''}
+        `);
+        document.getElementById('btn-close-modal').onclick = closeModal;
+        const mfa = document.getElementById('modal-fb-audio');
+        const mfs = document.getElementById('modal-fb-slow');
+        if (mfa) mfa.onclick = () => playNeuralAudio(fb.audio, 1.0, mfa, fb.vi);
+        if (mfs) mfs.onclick = () => playNeuralAudio(fb.audio, 0.72, mfs, fb.vi);
+      };
+    }
 
     const leaveBtn = document.getElementById('btn-leave-battle');
     if (leaveBtn) leaveBtn.onclick = () => { battle = null; render(); };

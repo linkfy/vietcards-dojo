@@ -731,7 +731,7 @@
     },
   ];
 
-  // 6 Challenging Vietnamese Professor Gym Leaders
+  // 6 Challenging Vietnamese Professor Gym Leaders (with Mastery Gates, Drop Pools, Live ATB & Taunts)
   const GYMS = [
     {
       id: 'lan', order: 1, name: 'Cô Lan', title: 'Maestra del Loto', city: 'Hanói',
@@ -742,10 +742,14 @@
       introText: '¡Bienvenido! Empezaremos con saludos y palabras básicas, ¡pero presta atención a mi pronunciación!',
       hp: 165, enemyAtk: 14, shield: false, hideHints: false, audioOnlyRate: 0.28, trapRate: 0,
       phase2: false, minComboLen: 1, maxComboLen: 2,
+      atbSec: 15,
+      taunts: ['¡Escucha bien los tonos!', '¡Tu tiempo corre!', '¡Demuestra tu vietnamita!'],
+      req: null,
+      dropPool: ['xin_chao', 'cam_on', 'toi', 'ban', 'co', 'khong', 'nuoc', 'ca_phe'],
       allowedCards: ['xin_chao', 'cam_on', 'toi', 'ban', 'co', 'khong', 'nuoc', 'ca_phe'],
       allowedRecipes: ['xin_chao_ban', 'cam_on_ban', 'khong_co'],
-      rewardWisdom: 90, rewardDong: 140, rewardEssence: 18,
-      unlockHint: 'Desbloquea combos de 2 cartas y prepara Sobres de Nivel 2.',
+      rewardWisdom: 85, rewardDong: 130, rewardEssence: 14,
+      unlockHint: 'Repasa Hanói para acumular copias y fusionar tus cartas a ★2.',
     },
     {
       id: 'minh', order: 2, name: 'Thầy Minh', title: 'Chef del Mercado', city: 'Saigón',
@@ -756,10 +760,14 @@
       introText: 'En Saigón el ritmo es rápido. Si confundes los tonos, ¡te quedarás sin tu phở!',
       hp: 265, enemyAtk: 19, shield: false, hideHints: false, audioOnlyRate: 0.34, trapRate: 0.25,
       phase2: false, minComboLen: 2, maxComboLen: 3,
+      atbSec: 13.5,
+      taunts: ['¡El phở se enfría!', '¡Más rápido en Saigón!', '¡Ojo con ese tono!'],
+      req: { prevGym: 'lan', prevWins: 2, minOwned: 9, minRecipes: 2 },
+      dropPool: ['muon', 'an', 'uong', 'pho', 'banh_mi', 'sua_da', 'ca_phe'],
       allowedCards: ['muon', 'an', 'uong', 'pho', 'banh_mi', 'sua_da', 'ca_phe', 'toi', 'khong'],
       allowedRecipes: ['ca_phe_sua_da', 'bao_nhieu_tien', 'toi_muon_an', 'toi_muon_uong'],
-      rewardWisdom: 180, rewardDong: 280, rewardEssence: 34,
-      unlockHint: 'Introduce Trampas de Tonos y pedidos callejeros.',
+      rewardWisdom: 170, rewardDong: 250, rewardEssence: 26,
+      unlockHint: 'Introduce Trampas de Tonos y dropea cartas de comida callejera.',
     },
     {
       id: 'mai', order: 3, name: 'Cô Mai', title: 'Sabia de las Linternas', city: 'Hội An',
@@ -770,9 +778,13 @@
       introText: 'Mi Escudo Gramatical bloquea palabras sueltas. ¡Solo frases combinadas lo romperán!',
       hp: 385, enemyAtk: 24, shield: true, hideHints: false, audioOnlyRate: 0.36, trapRate: 0.28,
       phase2: true, minComboLen: 2, maxComboLen: 3,
+      atbSec: 12.5,
+      taunts: ['¡Mi Escudo no cede!', '¡Combina frases reales!', '¡Las linternas te juzgan!'],
+      req: { prevGym: 'minh', prevWins: 2, minOwned: 14, minRecipes: 5 },
+      dropPool: ['bao_nhieu', 'tien', 'cho_toi', 'mot', 'hai', 'ngon', 'rat', 'nhieu'],
       allowedCards: ['cho_toi', 'mot', 'hai', 'ngon', 'rat', 'nhieu', 'pho', 'banh_mi', 'cam_on', 'toi', 'khong', 'hieu'],
       allowedRecipes: ['rat_ngon', 'khong_cay', 'di_thang', 'cam_on_rat_nhieu', 'toi_khong_hieu', 'cho_toi_mot_pho', 'cho_toi_hai_banh_mi'],
-      rewardWisdom: 320, rewardDong: 480, rewardEssence: 58,
+      rewardWisdom: 300, rewardDong: 440, rewardEssence: 45,
       unlockHint: 'Escudo Gramatical activo (-70 % a palabras sueltas) + Fase 2.',
     },
     {
@@ -784,9 +796,13 @@
       introText: 'Aquí oculto las traducciones de tus cartas. Recuérdalas o gasta Concentración para mirar.',
       hp: 530, enemyAtk: 29, shield: true, hideHints: true, audioOnlyRate: 0.4, trapRate: 0.3,
       phase2: true, minComboLen: 3, maxComboLen: 4,
+      atbSec: 11.5,
+      taunts: ['¡Sin pistas en la bahía!', '¡No te pierdas!', '¡El mar no espera!'],
+      req: { prevGym: 'mai', prevWins: 3, minOwned: 19, minRecipes: 9 },
+      dropPool: ['xin_loi', 'hieu', 'di', 'thang', 'o_dau', 're_phai', 'hom_nay', 'cay'],
       allowedCards: ['di', 'thang', 'o_dau', 're_phai', 'hom_nay', 'hoc', 'toi', 'muon', 'uong', 'ca_phe', 'sua_da', 'cho_toi', 'mot', 'pho', 'rat', 'ngon'],
       allowedRecipes: ['pho_rat_ngon', 'hom_nay_toi_hoc', 'toi_muon_uong_ca_phe', 'cho_toi_mot_ca_phe_sua_da'],
-      rewardWisdom: 520, rewardDong: 780, rewardEssence: 86,
+      rewardWisdom: 500, rewardDong: 720, rewardEssence: 70,
       unlockHint: 'Pistas ocultas en cartas + fusiones de 4 cartas.',
     },
     {
@@ -798,9 +814,13 @@
       introText: 'En la corte de Huế cada error se paga caro. Domina las frases largas y los tonos.',
       hp: 710, enemyAtk: 35, shield: true, hideHints: true, audioOnlyRate: 0.45, trapRate: 0.34,
       phase2: true, minComboLen: 3, maxComboLen: 4,
+      atbSec: 10.5,
+      taunts: ['¡Un fallo aquí cuesta caro!', '¡Más precisión!', '¡Mi abanico te alcanza!'],
+      req: { prevGym: 'hung', prevWins: 3, minOwned: 24, minRecipes: 13 },
+      dropPool: ['thich', 'hoc', 'tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'xin_loi', 'cay'],
       allowedCards: ['xin_loi', 'toi', 'khong', 'hieu', 'an', 'cay', 'thich', 'pho', 'cho_toi', 'mot', 'nhe', 'ca_phe', 'sua_da'],
       allowedRecipes: ['toi_thich_an_pho', 'cho_toi_mot_pho_nhe', 'toi_khong_an_cay', 'xin_loi_toi_khong_hieu'],
-      rewardWisdom: 850, rewardDong: 1200, rewardEssence: 130,
+      rewardWisdom: 820, rewardDong: 1120, rewardEssence: 110,
       unlockHint: 'Contraataques severos, retos auditivos puros y frases de 4 cartas.',
     },
     {
@@ -812,6 +832,10 @@
       introText: 'Demuestra que dominas la melodía y el alma del idioma vietnamita en mi duelo final.',
       hp: 960, enemyAtk: 40, shield: true, hideHints: true, audioOnlyRate: 0.48, trapRate: 0.36,
       phase2: true, minComboLen: 4, maxComboLen: 4,
+      atbSec: 9.5,
+      taunts: ['¡El Dragón exige fluidez!', '¡Habla sin dudar!', '¡Siente el peso del Templo!'],
+      req: { prevGym: 'linh', prevWins: 3, minOwned: 29, minRecipes: 18 },
+      dropPool: ['tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'thich', 'hoc', 'hom_nay'],
       allowedCards: ['toi', 'thich', 'hoc', 'tieng_viet', 'hom_nay', 'ca_phe', 'rat', 'ngon', 'cho_toi', 'mot', 'pho', 'nhe', 'khong', 'an', 'cay', 'xin_loi', 'hieu', 'sua_da'],
       allowedRecipes: ['toi_thich_hoc_tieng_viet', 'hom_nay_ca_phe_rat_ngon', 'cho_toi_mot_ca_phe_sua_da', 'xin_loi_toi_khong_hieu', 'toi_thich_an_pho', 'toi_khong_an_cay'],
       rewardWisdom: 1500, rewardDong: 2200, rewardEssence: 220,
@@ -853,20 +877,36 @@
     },
   ];
 
-  // 3 Booster Pack Tiers
+  // 3 Rebalanced Booster Pack Tiers (yields duplicates for Star Merging + gradual unlocks)
   const PACKS = [
     {
-      id: 'pack_basic', name: 'Sobre del Mercado', subtitle: 'Cartas Nivel 1–2 (3 cartas)',
-      cost: 80, tiers: [1, 2], essenceBonus: 8, badge: 'Básico', color: '#1e7f5f',
+      id: 'pack_basic', name: 'Sobre del Mercado', subtitle: 'Cartas Nivel 1–2 (3 cartas · copias para fusionar)',
+      cost: 130, minGymUnlocked: 1, tiers: [1, 2], newRate: 0.45, essenceBonus: 6, badge: 'Básico', color: '#1e7f5f',
     },
     {
-      id: 'pack_sage', name: 'Sobre de Linterna', subtitle: 'Cartas Nivel 2–4 (3 cartas)',
-      cost: 190, tiers: [2, 3, 4], essenceBonus: 16, badge: 'Avanzado', color: '#c48a18',
+      id: 'pack_sage', name: 'Sobre de Linterna', subtitle: 'Cartas Nivel 2–4 (3 cartas · copias avanzadas)',
+      cost: 310, minGymUnlocked: 2, tiers: [2, 3, 4], newRate: 0.42, essenceBonus: 14, badge: 'Avanzado', color: '#c48a18',
     },
     {
-      id: 'pack_imperial', name: 'Sobre Imperial Dragón', subtitle: 'Cartas Nivel 4–6 (3 cartas)',
-      cost: 360, tiers: [4, 5, 6], essenceBonus: 28, badge: 'Maestro', color: '#a8282b',
+      id: 'pack_imperial', name: 'Sobre Imperial Dragón', subtitle: 'Cartas Nivel 4–6 (3 cartas · alto poder)',
+      cost: 620, minGymUnlocked: 4, tiers: [4, 5, 6], newRate: 0.40, essenceBonus: 26, badge: 'Maestro', color: '#a8282b',
     },
+  ];
+
+  // 4 Battle Consumables (bought with ₫ in Tienda, used mid-battle)
+  const CONSUMABLES = [
+    { id: 'coffee', name: 'Cà Phê Sữa Đá', icon: '☕', cost: 45, desc: 'Cura 40 % HP y frena 3 s al rival.' },
+    { id: 'freeze', name: 'Hielo de Hạ Long', icon: '🧊', cost: 60, desc: 'Congela la barra ATB del rival 10 s.' },
+    { id: 'chili', name: 'Chile de Huế', icon: '🔥', cost: 75, desc: 'Próximo golpe ×2 daño y rompe Escudo.' },
+    { id: 'lantern', name: 'Linterna Guía', icon: '🏮', cost: 50, desc: 'Revela pistas y marca la 1.ª carta correcta.' },
+  ];
+
+  // 4 Permanent Upgradeable Relics (bought with ₫ + ◈ Essence)
+  const RELICS = [
+    { id: 'dragonAmulet', name: 'Amuleto Dragón', icon: '🐉', baseDong: 180, baseEss: 15, maxLvl: 5, desc: '+20 % daño en fusiones de frases por nivel.' },
+    { id: 'goldBell', name: 'Campana de Oro', icon: '🔔', baseDong: 220, baseEss: 18, maxLvl: 5, desc: 'Ralentiza 12 % el ataque del rival por nivel.' },
+    { id: 'luckyCoin', name: 'Moneda de Saigón', icon: '🍀', baseDong: 160, baseEss: 12, maxLvl: 5, desc: '+25 % dinero (₫) por golpe y combate por nivel.' },
+    { id: 'scholarSeal', name: 'Sello del Erudito', icon: '📜', baseDong: 260, baseEss: 22, maxLvl: 5, desc: '+1 copia de carta extra al ganar gimnasios.' },
   ];
 
   const DIFFICULTIES = {
@@ -875,5 +915,5 @@
     maestro: { id: 'maestro', name: 'Maestro', desc: 'Duelos brutales (+35 % ATK enemigo, +40 % botín).', hpMult: 0.9, enemyAtkMult: 1.35, rewardMult: 1.4 },
   };
 
-  window.VIET_DATA = { TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, DIFFICULTIES };
+  window.VIET_DATA = { TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES };
 })();

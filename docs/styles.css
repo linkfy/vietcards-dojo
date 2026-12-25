@@ -91,13 +91,13 @@ button:active {
   display: none !important;
 }
 
-/* ===== APP SHELL (Portrait Phone Frame — NO height:100% for iOS standalone!) ===== */
+/* ===== APP SHELL (Portrait Phone Frame synced to real iOS window.innerHeight) ===== */
 .app-shell {
   position: fixed;
   top: 0;
   right: 0;
-  bottom: 0;
   left: 0;
+  height: var(--app-h, 100dvh);
   width: 100%;
   max-width: 460px;
   margin: 0 auto;
@@ -1897,6 +1897,10 @@ button:active {
   padding: 0;
 }
 
+.map-node:active {
+  transform: translate(-50%, -50%) scale(0.94);
+}
+
 .map-node-ring {
   width: 54px;
   height: 54px;
@@ -2541,4 +2545,469 @@ button:active {
   color: var(--ink-500);
   margin-top: 8px;
   font-weight: 600;
+}
+
+/* =====================================================================
+   v4 COMBATE VIVO & EVOLUCIÓN: Live ATB, Overdrive, Projectiles,
+   Boss Speech, Coin Burst, Borrowed Cards, Merge Ceremony, Shop
+   ===================================================================== */
+
+/* Living Map: marching dashed trail & drifting mist */
+.map-trail-svg path:last-child {
+  animation: marchTrail 1.8s linear infinite;
+}
+
+@keyframes marchTrail {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -9.2; }
+}
+
+.region-map::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 65% 18% at 20% 28%, rgba(255, 255, 255, 0.24), transparent 70%),
+              radial-gradient(ellipse 55% 14% at 85% 68%, rgba(255, 248, 224, 0.18), transparent 70%);
+  pointer-events: none;
+  animation: mistDrift 11s ease-in-out infinite alternate;
+  z-index: 1;
+}
+
+@keyframes mistDrift {
+  from { transform: translateX(-8px); opacity: 0.7; }
+  to { transform: translateX(10px); opacity: 1; }
+}
+
+.gate-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-top: 3px;
+}
+
+.gate-pill {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: #fde5e2;
+  color: #8f1d14;
+  border: 1px solid #e49f99;
+}
+
+.gate-pill.ok {
+  background: #dff4ea;
+  color: #0e5238;
+  border-color: #7cc4a3;
+}
+
+/* Living breathing idle on player sprite too */
+.player-sprite-wrap {
+  animation: playerBreath 2.8s ease-in-out infinite;
+}
+
+@keyframes playerBreath {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-2.5px) scale(1.015); }
+}
+
+/* Live Arena States: Danger / Dragon Overdrive / Frozen */
+.arena-box.arena-danger {
+  border-color: #ff4733;
+  animation: dangerPulse 0.75s ease-in-out infinite alternate;
+}
+
+@keyframes dangerPulse {
+  from { box-shadow: inset 0 0 14px rgba(255, 58, 40, 0.45), 0 0 10px rgba(255, 58, 40, 0.35); }
+  to { box-shadow: inset 0 0 34px rgba(255, 58, 40, 0.9), 0 0 18px rgba(255, 58, 40, 0.65); }
+}
+
+.arena-box.arena-dragon {
+  border-color: #ffe066;
+  box-shadow: inset 0 0 28px rgba(255, 214, 70, 0.55), 0 0 20px rgba(255, 200, 40, 0.75);
+}
+
+.arena-box.arena-frozen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, rgba(160, 232, 255, 0.35), rgba(65, 175, 230, 0.14));
+  border: 3px solid rgba(170, 238, 255, 0.8);
+  pointer-events: none;
+  z-index: 6;
+  border-radius: inherit;
+}
+
+/* Live Enemy ATB Gauge */
+.atb-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.atb-lbl {
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #7c3b0a;
+  letter-spacing: 0.02em;
+  flex-shrink: 0;
+}
+
+.atb-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(31, 26, 20, 0.18);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.atb-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #2fb878, #f2be35);
+  transition: width 0.11s linear;
+}
+
+.atb-fill.hot {
+  background: linear-gradient(90deg, #f58b25, #ff3222);
+}
+
+.atb-fill.frozen {
+  background: linear-gradient(90deg, #54c6f5, #b4eeff);
+}
+
+/* Player Dragon Overdrive Bar */
+.od-track {
+  flex: 1;
+  height: 5px;
+  background: rgba(31, 26, 20, 0.22);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.od-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #1b9aaa, #f4c44e, #ff7a18);
+  transition: width 0.35s ease;
+}
+
+.od-fill.active {
+  background: linear-gradient(90deg, #ffe066, #ff9900, #ffe066);
+  animation: odGlow 0.55s ease-in-out infinite alternate;
+}
+
+@keyframes odGlow {
+  from { filter: brightness(1); }
+  to { filter: brightness(1.35); }
+}
+
+/* Professor Live Speech Bubble */
+.boss-speech {
+  position: absolute;
+  top: 45%;
+  left: 48%;
+  transform: translate(-50%, -50%);
+  max-width: 62%;
+  background: rgba(255, 252, 244, 0.96);
+  color: #1f1a14;
+  border: 2px solid #96231a;
+  border-radius: 12px;
+  padding: 3px 7px;
+  font-size: 10px;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  z-index: 8;
+  pointer-events: none;
+  animation: speechPop 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.boss-speech::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: 10px;
+  border: 5px solid transparent;
+  border-left-color: #96231a;
+}
+
+@keyframes speechPop {
+  from { opacity: 0; transform: translate(-50%, -40%) scale(0.7); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Flying Combat Projectiles */
+.proj-orb {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 10;
+}
+
+.proj-orb.from-player {
+  left: 20%;
+  bottom: 24%;
+  background: radial-gradient(circle, #fff9d2 20%, #ffd046 55%, #1ea87a 100%);
+  box-shadow: 0 0 18px #ffd046, 0 0 30px #2fd094;
+  animation: flyToEnemy 0.34s cubic-bezier(0.2, 0.85, 0.4, 1) forwards;
+}
+
+.proj-orb.from-enemy {
+  right: 20%;
+  top: 24%;
+  background: radial-gradient(circle, #fff0ea 20%, #ff5c42 58%, #8f140d 100%);
+  box-shadow: 0 0 18px #ff4f38, 0 0 28px #a81c14;
+  animation: flyToPlayer 0.34s cubic-bezier(0.2, 0.85, 0.4, 1) forwards;
+}
+
+@keyframes flyToEnemy {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(190px, -85px) scale(1.5); opacity: 0; }
+}
+
+@keyframes flyToPlayer {
+  0% { transform: translate(0, 0) scale(0.6); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(-190px, 75px) scale(1.5); opacity: 0; }
+}
+
+/* Expanding Shockwave Ring */
+.vfx-ring {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 3px solid #ffe07d;
+  pointer-events: none;
+  z-index: 8;
+  animation: ringExpand 0.55s ease-out forwards;
+}
+
+.vfx-ring.target-enemy { right: 34px; top: 30px; }
+.vfx-ring.target-player { left: 26px; bottom: 26px; border-color: #ff5b42; }
+
+@keyframes ringExpand {
+  0% { transform: scale(0.4); opacity: 1; }
+  100% { transform: scale(2.8); opacity: 0; }
+}
+
+/* Coin Drop Burst on Arena Hit */
+.coin-burst {
+  position: absolute;
+  right: 54px;
+  top: 46px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe98a;
+  text-shadow: 0 1px 0 #5b3a00, 0 3px 8px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 12;
+  animation: coinJump 0.9s ease-out forwards;
+}
+
+@keyframes coinJump {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.8); }
+  22% { opacity: 1; transform: translate(-12px, -22px) scale(1.15); }
+  100% { opacity: 0; transform: translate(-24px, -50px) scale(0.95); }
+}
+
+/* Compact 4-Item Battle Consumables Belt inside Fusion Tray */
+.item-belt {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(244, 211, 124, 0.25);
+}
+
+.item-chip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 3px 4px;
+  border-radius: 7px;
+  background: rgba(255, 250, 240, 0.12);
+  border: 1px solid rgba(244, 211, 124, 0.35);
+  color: #fff6d9;
+  font-size: 10.5px;
+  font-weight: 800;
+}
+
+.item-chip.armed {
+  background: #ff6e26;
+  border-color: #ffe07d;
+  box-shadow: 0 0 10px rgba(255, 110, 38, 0.8);
+}
+
+.item-chip:disabled {
+  opacity: 0.56;
+}
+
+/* Lantern-highlighted target card in hand */
+.v-card.lantern-glow {
+  border-color: #5eead4 !important;
+  box-shadow: 0 0 0 2px #5eead4, 0 0 16px rgba(94, 234, 212, 0.9) !important;
+  animation: lanternPulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes lanternPulse {
+  from { transform: translateY(-1px); }
+  to { transform: translateY(-4px); }
+}
+
+/* Borrowed Card Styling (lower power, cool border) */
+.v-card.borrowed {
+  border-color: #6b889c;
+  background: linear-gradient(180deg, #f3f7fa 0%, #e1eaf0 100%);
+  box-shadow: 0 3px 0 #455c6c;
+}
+
+.borrowed-tag {
+  font-size: 8px;
+  font-weight: 800;
+  color: #2f5268;
+  background: #d5e4ee;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+/* Card Copies Merge Progress & Ready Pulse in Mazo */
+.copy-bar-wrap {
+  margin-top: 3px;
+}
+
+.copy-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(31, 26, 20, 0.14);
+  overflow: hidden;
+}
+
+.copy-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #258367, #e5b646);
+}
+
+.copy-bar-txt {
+  display: flex;
+  justify-content: space-between;
+  font-size: 8.5px;
+  font-weight: 800;
+  color: #55483a;
+  margin-top: 1px;
+}
+
+.v-card.merge-ready {
+  border-color: #ffcf4d;
+  animation: mergeReadyGlow 1.1s ease-in-out infinite alternate;
+}
+
+@keyframes mergeReadyGlow {
+  from { box-shadow: 0 3px 0 #8a5e08, 0 0 6px rgba(255, 207, 77, 0.45); }
+  to { box-shadow: 0 3px 0 #8a5e08, 0 0 18px rgba(255, 207, 77, 0.95); }
+}
+
+.merge-badge {
+  position: absolute;
+  top: -7px;
+  left: -4px;
+  background: linear-gradient(90deg, #d84b28, #f2a91e);
+  color: #fff;
+  font-size: 8.5px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid #fff6d9;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+  z-index: 5;
+}
+
+/* Merge Evolution Ceremony Modal */
+.merge-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 12px 0;
+  position: relative;
+}
+
+.merge-orb {
+  width: 66px;
+  height: 86px;
+  border-radius: 10px;
+  border: 2px solid var(--gold-300);
+  background: linear-gradient(155deg, #1b654f, #0a241c);
+  color: var(--gold-300);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  text-align: center;
+  padding: 4px;
+  box-shadow: 0 0 18px rgba(244, 211, 124, 0.7);
+  animation: mergePulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes mergePulse {
+  from { transform: scale(0.96); }
+  to { transform: scale(1.06); }
+}
+
+/* Shop Consumables & Relics Grid */
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 7px;
+  margin-bottom: 12px;
+}
+
+.shop-card {
+  background: var(--parchment-50);
+  border: 1.5px solid var(--parchment-300);
+  border-radius: 13px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 4px;
+  box-shadow: var(--shadow-sm);
+}
+
+.shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.shop-name {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-900);
+  line-height: 1.15;
+}
+
+.shop-desc {
+  font-size: 10px;
+  color: var(--ink-500);
+  line-height: 1.25;
+}
+
+.drop-list {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  margin: 6px 0 10px;
 }

@@ -28,6 +28,7 @@
       badges: [],
       upgrades,
       difficulty: 'desafio',
+      sfxMuted: false,
       stats: {
         battlesWon: 0,
         battlesLost: 0,
@@ -55,6 +56,7 @@
         discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
         badges: Array.isArray(parsed.badges) ? parsed.badges : [],
         difficulty: DATA.DIFFICULTIES[parsed.difficulty] ? parsed.difficulty : 'desafio',
+        sfxMuted: !!parsed.sfxMuted,
       };
     } catch (_err) {
       return createDefaultSave();
@@ -106,7 +108,7 @@
     }
   }
 
-  // ---------------- AUDIO ENGINE (iPhone Safari Safe + Neural MP3) ----------------
+  // ---------------- AUDIO ENGINE (iPhone Safari Safe + Neural MP3 + RPG SFX) ----------------
   let currentAudio = null;
   let audioCtx = null;
   let activeAudioBtn = null;
@@ -124,43 +126,67 @@
   }
   document.addEventListener('pointerdown', unlockAudioContext, { passive: true, once: false });
 
+  function playTone(freq, endFreq, type, startOffset, dur, vol) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const t = audioCtx.currentTime + startOffset;
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, t);
+    if (endFreq && endFreq !== freq) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
+    }
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
+  }
+
   function playSfx(kind) {
+    if (state.sfxMuted) return;
     try {
+      unlockAudioContext();
       if (!audioCtx || audioCtx.state !== 'running') return;
-      const now = audioCtx.currentTime;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      if (kind === 'hit') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(280, now);
-        osc.frequency.exponentialRampToValueAtTime(90, now + 0.14);
-        gain.gain.setValueAtTime(0.16, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-        osc.start(now); osc.stop(now + 0.17);
+      if (kind === 'cardPick') {
+        playTone(540, 740, 'triangle', 0, 0.07, 0.08);
+      } else if (kind === 'cardRemove') {
+        playTone(420, 290, 'triangle', 0, 0.06, 0.07);
+      } else if (kind === 'fusionReady') {
+        playTone(523.25, 523.25, 'sine', 0, 0.14, 0.1);
+        playTone(659.25, 659.25, 'sine', 0.06, 0.16, 0.1);
+        playTone(1046.5, 1046.5, 'triangle', 0.12, 0.24, 0.09);
+      } else if (kind === 'hit') {
+        playTone(290, 75, 'triangle', 0, 0.15, 0.18);
+        playTone(180, 60, 'square', 0.02, 0.08, 0.05);
+      } else if (kind === 'shield') {
+        playTone(900, 520, 'sine', 0, 0.16, 0.11);
+        playTone(1240, 880, 'triangle', 0.04, 0.12, 0.06);
       } else if (kind === 'combo') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.setValueAtTime(659.25, now + 0.08);
-        osc.frequency.setValueAtTime(783.99, now + 0.16);
-        gain.gain.setValueAtTime(0.14, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-        osc.start(now); osc.stop(now + 0.36);
+        playTone(523.25, 523.25, 'triangle', 0, 0.12, 0.13);
+        playTone(659.25, 659.25, 'triangle', 0.07, 0.12, 0.13);
+        playTone(783.99, 783.99, 'triangle', 0.14, 0.14, 0.14);
+        playTone(1046.5, 1046.5, 'sine', 0.21, 0.3, 0.14);
+      } else if (kind === 'victoryFanfare') {
+        playTone(523.25, 523.25, 'triangle', 0, 0.14, 0.15);
+        playTone(659.25, 659.25, 'triangle', 0.12, 0.14, 0.15);
+        playTone(783.99, 783.99, 'triangle', 0.24, 0.16, 0.15);
+        playTone(1046.5, 1046.5, 'triangle', 0.38, 0.45, 0.16);
+      } else if (kind === 'defeat') {
+        playTone(330, 311, 'sawtooth', 0, 0.18, 0.07);
+        playTone(261, 220, 'sawtooth', 0.18, 0.26, 0.07);
       } else if (kind === 'error') {
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(160, now);
-        osc.frequency.linearRampToValueAtTime(110, now + 0.2);
-        gain.gain.setValueAtTime(0.09, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now); osc.stop(now + 0.23);
+        playTone(170, 95, 'sawtooth', 0, 0.22, 0.09);
       } else if (kind === 'coin') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(880, now);
-        osc.frequency.setValueAtTime(1174, now + 0.07);
-        gain.gain.setValueAtTime(0.1, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now); osc.stop(now + 0.23);
+        playTone(988, 988, 'sine', 0, 0.08, 0.09);
+        playTone(1319, 1319, 'sine', 0.07, 0.18, 0.09);
+      } else if (kind === 'packRip') {
+        playTone(180, 620, 'sawtooth', 0, 0.16, 0.07);
+        playTone(523.25, 1046.5, 'triangle', 0.1, 0.24, 0.12);
+      } else if (kind === 'cardFlip') {
+        playTone(360, 720, 'triangle', 0, 0.09, 0.1);
+        playTone(1046.5, 1046.5, 'sine', 0.06, 0.16, 0.08);
       }
     } catch (_e) {}
   }
@@ -307,39 +333,55 @@
     const hideHint = !!opts.hideHint;
     const extraCls = `${selectedIdx >= 0 ? 'selected' : ''} ${!unlocked ? 'locked' : ''}`;
     const hintText = !unlocked
-      ? `Sobre Nivel ${card.tier}`
+      ? `Sobre T${card.tier}`
       : hideHint
         ? '??? (Oculta)'
         : card.spoken;
+    const stars = '★'.repeat(Math.min(3, Math.max(1, Math.ceil(card.tier / 2))));
+    const stripBg = unlocked ? `background:linear-gradient(90deg, ${type.color}, ${type.color}dd)` : 'background:#7e776a';
 
     return `<button type="button" class="v-card ${extraCls}" data-card-id="${esc(card.id)}" ${opts.disabled ? 'disabled' : ''}>
       ${selectedIdx >= 0 ? `<span class="vc-order-badge">${selectedIdx + 1}</span>` : ''}
-      <div class="vc-top">
-        <span class="vc-type" style="background:${type.bg};color:${type.color}">${type.icon} ${esc(type.name)}</span>
-        <span class="vc-lvl">${unlocked ? `Nv.${lvl}` : `T${card.tier}`}</span>
+      <div class="vc-strip" style="${stripBg}">
+        <span>${type.icon} ${esc(type.name)}</span>
+        <span class="vc-stars" title="Nivel ${card.tier}">${unlocked ? `${stars} Nv.${lvl}` : `T${card.tier}`}</span>
       </div>
-      <div class="vc-vi">${esc(card.vi)}</div>
-      <div class="vc-hint ${hideHint ? 'masked' : ''}">${esc(hintText)}</div>
-      <div class="vc-bot">
-        ${renderToneDots(card.tones)}
-        <span class="vc-pwr">${unlocked ? `⚔ ${getCardPower(card.id)}` : '🔒'}</span>
+      <div class="vc-body">
+        <div class="vc-vi">${esc(card.vi)}</div>
+        <div class="vc-hint ${hideHint ? 'masked' : ''}">${esc(hintText)}</div>
+        <div class="vc-bot">
+          ${renderToneDots(card.tones)}
+          ${unlocked ? `<span class="vc-pwr-badge">⚔ ${getCardPower(card.id)}</span>` : `<span class="vc-pwr">🔒</span>`}
+        </div>
       </div>
     </button>`;
   }
 
   // ---------------- UI NAVIGATION STATE ----------------
   let currentTab = 'battle';
+  let selectedGymId = null;
   let deckFilter = 'all';
   let labSlots = [];
   let labFeedback = null;
   let lastPracticeCard = null;
+  let feverCount = 0;
+  let feverTimer = null;
   let battle = null; // Active battle state object
+
+  function getFeverMult() {
+    if (feverCount >= 10) return 3.0;
+    if (feverCount >= 6) return 2.0;
+    if (feverCount >= 3) return 1.5;
+    return 1.0;
+  }
 
   function updateHud() {
     document.getElementById('res-wisdom').textContent = fmt(state.wisdom);
     document.getElementById('res-dong').textContent = fmt(state.dong);
     document.getElementById('res-essence').textContent = fmt(state.essence);
     document.getElementById('hud-rank').textContent = `${getRankName()} · ${state.badges.length}/6 Medallas`;
+    const sfxBtn = document.getElementById('btn-sfx-toggle');
+    if (sfxBtn) sfxBtn.textContent = state.sfxMuted ? '🔇' : '🔊';
   }
 
   function setTab(tab) {
@@ -468,6 +510,15 @@
       finished: null, // 'win' | 'lose'
       enemyHit: false,
       playerHit: false,
+      bossCharge: 0,
+      prevEnemyPct: 100,
+      prevPlayerPct: 100,
+      vfxType: null,
+      effText: null,
+      effKind: '',
+      arenaShake: false,
+      playerLunge: false,
+      enemyLunge: false,
       popText: null,
       popKind: '',
     };
@@ -569,45 +620,61 @@
     battle.hand = buildBattleHand(gym, battle.challenge);
   }
 
-  function triggerPop(text, kind) {
+  function triggerFx(popText, popKind, vfxType = null, effText = null, effKind = '') {
     if (!battle) return;
-    battle.popText = text;
-    battle.popKind = kind;
+    battle.popText = popText;
+    battle.popKind = popKind;
+    battle.vfxType = vfxType;
+    battle.effText = effText;
+    battle.effKind = effKind;
     setTimeout(() => {
-      if (battle && battle.popText === text) {
+      if (battle && battle.popText === popText) {
         battle.popText = null;
-        const pop = document.querySelector('.dmg-pop');
-        if (pop) pop.remove();
+        battle.vfxType = null;
+        battle.effText = null;
+        document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner').forEach((el) => el.remove());
       }
-    }, 900);
+    }, 880);
+  }
+
+  function triggerPop(text, kind) {
+    triggerFx(text, kind, null, null, '');
   }
 
   function applyEnemyCounter(gym, mult, reasonText, extraFb) {
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const phaseMult = battle.phase2Active ? 1.25 : 1.0;
-    const dmg = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * mult));
+    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+    battle.bossCharge = Math.min(3, battle.bossCharge + 1);
+    const isSpecial = battle.bossCharge >= 3;
+    const specialMult = isSpecial ? 1.4 : 1.0;
+    if (isSpecial) battle.bossCharge = 0;
+
+    const dmg = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * mult * specialMult));
     battle.playerHp = Math.max(0, battle.playerHp - dmg);
     battle.streak = 0;
     state.stats.mistakes += 1;
     battle.playerHit = true;
+    battle.enemyLunge = true;
+    battle.arenaShake = true;
     playSfx('error');
-    triggerPop(`-${dmg}`, 'enemy');
+    triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ATAQUE ESPECIAL!' : null, '');
 
     battle.feedback = {
       ok: false,
-      title: `${reasonText} (-${dmg} HP)`,
+      title: `${isSpecial ? '💥 Especial · ' : ''}${reasonText} (-${dmg} HP)`,
       ...extraFb,
     };
 
     if (battle.playerHp <= 0) {
       battle.finished = 'lose';
       state.stats.battlesLost += 1;
-      // Consolation wisdom so losing still teaches!
       const consolationW = Math.round(gym.rewardWisdom * 0.25);
       const consolationD = Math.round(gym.rewardDong * 0.2);
       state.wisdom += consolationW;
       state.dong += consolationD;
       battle.loseRewards = { w: consolationW, d: consolationD };
+      playSfx('defeat');
       persist();
       updateHud();
     } else {
@@ -636,7 +703,7 @@
       state.essence += e;
       if (firstTime) state.badges.push(gym.id);
       battle.winRewards = { w, d, e, firstTime };
-      playSfx('combo');
+      playSfx('victoryFanfare');
       persist();
       updateHud();
       return true;
@@ -674,14 +741,18 @@
         });
         const streakBonus = 1 + Math.min(0.6, battle.streak * 0.12);
         const dmg = Math.round((baseSum * 0.45 + rates.atkBonus) * target.powerMult * streakBonus);
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
         battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.bossCharge = Math.max(0, battle.bossCharge - 1);
         battle.streak += 1;
         battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
         state.stats.correctHits += 1;
         battle.enemyHit = true;
+        battle.playerLunge = true;
+        battle.arenaShake = true;
         playSfx('combo');
         playNeuralAudio(target.audio, 1.0, null, target.vi);
-        triggerPop(`-${dmg}!`, '');
+        triggerFx(`-${dmg}!`, '', 'fusion', gym.shield ? '¡ESCUDO ROTO!' : `¡FUSIÓN ${target.powerMult}×!`, 'fusion');
 
         battle.feedback = {
           ok: true,
@@ -699,7 +770,6 @@
         }
         render();
       } else {
-        // Grammar Shield punishes single-word attempts even harder!
         const shieldHit = gym.shield && playedIds.length === 1;
         applyEnemyCounter(
           gym,
@@ -724,18 +794,22 @@
         const pwr = state.cards[target.id] ? getCardPower(target.id) : target.basePower;
         const streakBonus = 1 + Math.min(0.5, battle.streak * 0.1);
         let dmg = Math.round((pwr + rates.atkBonus * 0.6) * streakBonus);
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
         if (gym.shield) {
           dmg = Math.max(8, Math.round(dmg * 0.3));
-          triggerPop(`🛡️ -${dmg}`, 'shield');
+          playSfx('shield');
+          triggerFx(`🛡️ -${dmg}`, 'shield', 'slash', 'ESCUDO ACTIVO', '');
         } else {
-          triggerPop(`-${dmg}`, '');
+          playSfx('hit');
+          triggerFx(`-${dmg}`, '', 'slash', battle.streak >= 2 ? '¡RACHA ACTIVA!' : null, '');
         }
         battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
         battle.streak += 1;
         battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
         state.stats.correctHits += 1;
         battle.enemyHit = true;
-        playSfx('hit');
+        battle.playerLunge = true;
+        battle.arenaShake = !gym.shield;
         playNeuralAudio(target.audio, 1.0, null, target.vi);
 
         battle.feedback = {
@@ -774,14 +848,18 @@
     const answer = ch.answer;
     if (idx === ch.answerIdx) {
       const dmg = Math.round(52 + gym.order * 16 + battle.streak * 10);
+      battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
       battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+      battle.bossCharge = Math.max(0, battle.bossCharge - 1);
       battle.streak += 1;
       battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
       state.stats.correctHits += 1;
       battle.enemyHit = true;
+      battle.playerLunge = true;
+      battle.arenaShake = true;
       playSfx('combo');
       playNeuralAudio(answer.audio, 1.0, null, answer.vi);
-      triggerPop(`-${dmg}!`, '');
+      triggerFx(`-${dmg}!`, '', 'fusion', '¡CRÍTICO TONAL!', 'fusion');
 
       battle.feedback = {
         ok: true,
@@ -831,73 +909,165 @@
     } else if (currentTab === 'packs') {
       renderPacksView(main);
     }
-    // Reset transient hit flags after render
+    // Reset transient hit/lunge/shake flags after render & smoothly animate trailing HP bars
     if (battle) {
+      const targetEPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+      const targetPPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
       battle.enemyHit = false;
       battle.playerHit = false;
+      battle.arenaShake = false;
+      battle.playerLunge = false;
+      battle.enemyLunge = false;
+      if (battle.prevEnemyPct !== targetEPct || battle.prevPlayerPct !== targetPPct) {
+        requestAnimationFrame(() => {
+          const et = document.getElementById('enemy-hp-trail');
+          const pt = document.getElementById('player-hp-trail');
+          if (et) et.style.width = `${targetEPct}%`;
+          if (pt) pt.style.width = `${targetPPct}%`;
+        });
+        battle.prevEnemyPct = targetEPct;
+        battle.prevPlayerPct = targetPPct;
+      }
     }
+  }
+
+  // Coordinates (% of illustrated vertical Vietnam map) from South (Mekong/Saigon) up to Hanoi/Temple
+  const MAP_COORDS = {
+    lan: { x: 26, y: 24 },   // Hanoi pagoda hills (north-west)
+    minh: { x: 40, y: 84 },  // Saigon southern market delta
+    mai: { x: 72, y: 67 },   // Hoi An glowing river town
+    hung: { x: 76, y: 36 },  // Ha Long emerald bay
+    linh: { x: 26, y: 50 },  // Hue crimson imperial citadel
+    bao: { x: 66, y: 13 },   // Temple of Literature / Final Master (peak)
+  };
+
+  function getDefaultSelectedGymId() {
+    if (selectedGymId && GYMS_MAP[selectedGymId]) return selectedGymId;
+    for (let i = 0; i < DATA.GYMS.length; i++) {
+      const g = DATA.GYMS[i];
+      const unlocked = i === 0 || state.badges.includes(DATA.GYMS[i - 1].id);
+      if (unlocked && !state.badges.includes(g.id)) return g.id;
+    }
+    return DATA.GYMS[DATA.GYMS.length - 1].id;
   }
 
   function renderGymMap(main) {
     const ownedCount = Object.keys(state.cards).length;
-    main.innerHTML = `<div class="view-pad">
-      <div class="gym-hero">
-        <img src="assets/images/arena_hanoi.webp" alt="Arena de combate vietnamita" />
-        <div class="gym-hero-overlay">
-          <span class="gym-hero-kicker">Liga de Profesores de Vietnam</span>
-          <h2 class="gym-hero-title">Desafía a los 6 Líderes</h2>
-          <p class="gym-hero-sub">${ownedCount}/36 cartas · ${state.discoveredRecipes.length}/24 frases · Dificultad: ${esc(DATA.DIFFICULTIES[state.difficulty].name)}</p>
+    selectedGymId = getDefaultSelectedGymId();
+    const selIdx = DATA.GYMS.findIndex((g) => g.id === selectedGymId);
+    const selGym = DATA.GYMS[selIdx] || DATA.GYMS[0];
+    const selCleared = state.badges.includes(selGym.id);
+    const selUnlocked = selIdx === 0 || state.badges.includes(DATA.GYMS[selIdx - 1].id);
+
+    const routeOrder = ['lan', 'minh', 'mai', 'hung', 'linh', 'bao'];
+    const pathPts = routeOrder.map((id) => MAP_COORDS[id]);
+    const pathD = pathPts
+      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
+      .join(' ');
+
+    main.innerHTML = `<div class="map-screen">
+      <div class="map-top-badges">
+        <div class="map-badge-row" aria-label="Medallas">
+          ${DATA.GYMS.map((g) => {
+            const earned = state.badges.includes(g.id);
+            return `<span class="map-mini-badge ${earned ? 'earned' : ''}" style="${earned ? `background:${g.color}` : ''}" title="${esc(g.badge)}">${earned ? g.badgeIco : '·'}</span>`;
+          }).join('')}
         </div>
+        <span class="map-stats-pill">${ownedCount}/36 cartas · ${state.discoveredRecipes.length}/24 frases</span>
       </div>
 
-      <div class="badge-case" aria-label="Medallero">
-        ${DATA.GYMS.map((g) => {
-          const earned = state.badges.includes(g.id);
-          return `<div class="badge-slot ${earned ? 'earned' : ''}" style="${earned ? `background:${g.color}` : ''}" title="${esc(g.badge)}">
-            ${earned ? g.badgeIco : '·'}
-          </div>`;
-        }).join('')}
-      </div>
+      <div class="region-map" aria-label="Mapa de aventura de Vietnam">
+        <img class="region-map-bg" src="assets/images/map_vietnam.webp" alt="Mapa ilustrado de Vietnam" />
+        <div class="region-map-vignette"></div>
 
-      <div class="gym-list">
+        <svg class="map-trail-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          <path d="${pathD}" fill="none" stroke="rgba(11,44,34,0.55)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="${pathD}" fill="none" stroke="#f4d37c" stroke-width="1.1" stroke-dasharray="2.4 2.2" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+
         ${DATA.GYMS.map((g, idx) => {
+          const coord = MAP_COORDS[g.id];
           const cleared = state.badges.includes(g.id);
           const unlocked = idx === 0 || state.badges.includes(DATA.GYMS[idx - 1].id);
-          return `<article class="gym-card ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''}">
-            <img class="gym-portrait" src="${esc(g.portrait)}" alt="${esc(g.name)}" />
-            <div class="gym-info">
-              <div class="gym-top-row">
-                <h3 class="gym-name">${g.order}. ${esc(g.name)}</h3>
-                <span class="chip ${cleared ? 'chip-jade' : unlocked ? 'chip-gold' : ''}">${cleared ? '✓ Medalla' : unlocked ? `HP ${g.hp}` : '🔒'}</span>
-              </div>
-              <div class="gym-meta">${esc(g.title)} · ${esc(g.city)}</div>
-              <div class="gym-tags">
-                ${g.shield ? `<span class="chip chip-shield">🛡 Escudo</span>` : ''}
-                ${g.hideHints ? `<span class="chip chip-danger">Sin pistas</span>` : ''}
-                ${g.trapRate > 0 ? `<span class="chip chip-gold">Trampa tonos</span>` : ''}
-                ${g.phase2 ? `<span class="chip chip-danger">2 Fases</span>` : ''}
-              </div>
-              <div class="gym-actions">
-                <span class="gym-rewards">+${g.rewardWisdom}✦ +${g.rewardDong}₫</span>
-                <button type="button" class="btn ${cleared ? 'btn-soft' : 'btn-primary'} btn-sm" data-start-gym="${esc(g.id)}" ${unlocked ? '' : 'disabled'}>
-                  ${cleared ? 'Revancha' : unlocked ? 'Combatir' : 'Bloqueado'}
-                </button>
-              </div>
+          const isTarget = unlocked && !cleared;
+          const isSel = g.id === selectedGymId;
+          return `<button type="button" class="map-node ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''} ${isTarget ? 'active-target' : ''} ${isSel ? 'selected' : ''}" style="left:${coord.x}%;top:${coord.y}%" data-select-gym="${esc(g.id)}" aria-label="${esc(g.name)} en ${esc(g.city)}">
+            <div class="map-node-ring">
+              <img class="map-node-img" src="${esc(g.portrait)}" alt="${esc(g.name)}" />
+              <span class="map-node-star">${cleared ? '✓' : unlocked ? g.order : '🔒'}</span>
             </div>
-          </article>`;
+            <span class="map-node-label">${esc(g.city)}</span>
+          </button>`;
         }).join('')}
       </div>
+
+      <section class="boss-drawer" aria-label="Líder seleccionado">
+        <img class="boss-drawer-img" src="${esc(selGym.portrait)}" alt="${esc(selGym.name)}" />
+        <div class="boss-drawer-info">
+          <div class="boss-drawer-head">
+            <h2 class="boss-drawer-name">${selGym.order}. ${esc(selGym.name)}</h2>
+            <span class="chip ${selCleared ? 'chip-jade' : selUnlocked ? 'chip-gold' : ''}">${selCleared ? '✓ Medalla' : selUnlocked ? `HP ${selGym.hp}` : '🔒'}</span>
+          </div>
+          <div class="boss-drawer-sub">${esc(selGym.title)} · ${esc(selGym.city)}</div>
+          <div class="gym-tags" style="margin-bottom:0">
+            ${selGym.shield ? `<span class="chip chip-shield">🛡 Escudo</span>` : ''}
+            ${selGym.hideHints ? `<span class="chip chip-danger">Sin pistas</span>` : ''}
+            ${selGym.trapRate > 0 ? `<span class="chip chip-gold">Tonos</span>` : ''}
+            ${selGym.phase2 ? `<span class="chip chip-danger">2 Fases</span>` : ''}
+          </div>
+          <div class="boss-drawer-cta">
+            <span class="gym-rewards">+${selGym.rewardWisdom}✦ +${selGym.rewardDong}₫</span>
+            <button type="button" class="btn ${selUnlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-map-fight" ${selUnlocked ? '' : 'disabled'}>
+              ${selCleared ? '↻ Revancha' : selUnlocked ? '⚔ ¡Desafiar!' : 'Bloqueado'}
+            </button>
+          </div>
+        </div>
+      </section>
     </div>`;
 
-    main.querySelectorAll('[data-start-gym]').forEach((btn) => {
-      btn.onclick = () => startBattle(btn.dataset.startGym);
+    main.querySelectorAll('[data-select-gym]').forEach((btn) => {
+      btn.onclick = () => {
+        playSfx('cardPick');
+        selectedGymId = btn.dataset.selectGym;
+        render();
+      };
     });
+
+    const fightBtn = document.getElementById('btn-map-fight');
+    if (fightBtn && selUnlocked) {
+      fightBtn.onclick = () => startBattle(selGym.id);
+    }
+  }
+
+  function renderVfxSvg(vfxType) {
+    if (!vfxType) return '';
+    if (vfxType === 'fusion') {
+      return `<svg class="battle-vfx target-enemy" viewBox="0 0 100 100" aria-hidden="true">
+        <circle cx="50" cy="50" r="40" fill="none" stroke="#ffe07d" stroke-width="5" stroke-dasharray="12 6"/>
+        <path d="M50 8 L58 38 L92 50 L58 62 L50 92 L42 62 L8 50 L42 38 Z" fill="#ffd95a" stroke="#fff9de" stroke-width="3"/>
+      </svg>`;
+    }
+    if (vfxType === 'slash') {
+      return `<svg class="battle-vfx target-enemy" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M16 84 Q52 44 88 12" fill="none" stroke="#fff6d0" stroke-width="8" stroke-linecap="round"/>
+        <path d="M22 78 Q56 48 84 18" fill="none" stroke="#ff944d" stroke-width="4" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (vfxType === 'enemy') {
+      return `<svg class="battle-vfx target-player" viewBox="0 0 100 100" aria-hidden="true">
+        <path d="M14 14 L86 86 M86 14 L14 86" stroke="#ff5c47" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="50" cy="50" r="22" fill="rgba(255,92,71,0.42)"/>
+      </svg>`;
+    }
+    return '';
   }
 
   function renderBattleArena(main) {
     const gym = GYMS_MAP[battle.gymId];
     const ePct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
     const pPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+    const eTrailPct = Math.max(ePct, battle.prevEnemyPct != null ? battle.prevEnemyPct : ePct);
+    const pTrailPct = Math.max(pPct, battle.prevPlayerPct != null ? battle.prevPlayerPct : pPct);
     const ch = battle.challenge;
     const hideHints = gym.hideHints && !battle.hintRevealed;
 
@@ -913,7 +1083,7 @@
     if (battle.finished === 'win') {
       const rw = battle.winRewards;
       scrollAreaHtml = `<div class="feedback-card ok" style="text-align:center;padding:16px">
-        <div style="font-size:32px">${gym.badgeIco}</div>
+        <div style="font-size:36px">${gym.badgeIco}</div>
         <h3 style="margin:4px 0;font-family:var(--font-display);font-size:20px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
         <p style="margin:4px 0 10px;font-size:12.5px;color:#3c544a">${rw.firstTime ? `Has ganado la <strong>${esc(gym.badge)}</strong>.` : '¡Gran repaso!'}<br>${esc(gym.unlockHint)}</p>
         <div style="display:flex;justify-content:center;gap:8px;margin-bottom:12px">
@@ -923,7 +1093,7 @@
         </div>
         <div style="display:flex;gap:8px;justify-content:center">
           <button type="button" class="btn btn-primary" id="btn-battle-exit">Volver al Mapa</button>
-          <button type="button" class="btn btn-gold" id="btn-battle-packs">Abrir Sobres</button>
+          <button type="button" class="btn btn-arcade" id="btn-battle-packs">Abrir Sobres</button>
         </div>
       </div>`;
     } else if (battle.finished === 'lose') {
@@ -955,10 +1125,9 @@
           <button type="button" class="audio-btn" id="btn-fb-audio">▶ Normal (1.0x)</button>
           <button type="button" class="audio-btn slow" id="btn-fb-slow">🐢 Lento (0.72x)</button>
         </div>` : ''}
-        <button type="button" class="btn btn-gold btn-block" id="btn-next-turn">Siguiente turno →</button>
+        <button type="button" class="btn btn-arcade btn-block" id="btn-next-turn">Siguiente turno →</button>
       </div>`;
     } else {
-      // Active turn: compact pinned Prompt Card (with inline audio buttons)
       let promptLabel = '';
       let promptText = '';
 
@@ -994,7 +1163,6 @@
         <p class="prompt-target ${ch.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
       </div>`;
 
-      // Bottom interactive zone: Tray pinned above scrollable cards
       if (ch.kind === 'trap') {
         scrollAreaHtml = `<div class="trap-grid">
           ${ch.trap.options.map((opt, i) => `
@@ -1008,9 +1176,9 @@
         const slotCount = ch.kind === 'recipe' ? ch.recipe.cards.length : 2;
         const matched = findExactRecipe(battle.slots);
         pinnedTrayHtml = `
-          <div class="fusion-tray">
+          <div class="fusion-tray ${matched ? 'fusion-ready' : ''}">
             <div class="tray-head">
-              <span>${matched ? `✨ ${esc(matched.vi)} (${matched.powerMult}×)` : 'Combinación en orden'}</span>
+              <span>${matched ? `🔥 ¡Fusión lista: ${esc(matched.vi)} (${matched.powerMult}×)!` : 'Combinación en orden'}</span>
               <span>⚡ ${battle.focus}/${battle.maxFocus}</span>
             </div>
             <div class="tray-slots" style="grid-template-columns:repeat(${slotCount},1fr)">
@@ -1026,7 +1194,7 @@
               }).join('')}
             </div>
             <div class="tray-actions">
-              <button type="button" class="btn btn-gold btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>⚔ Atacar</button>
+              <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>${matched ? '🔥 ¡Fusión!' : '⚔ Atacar'}</button>
               <button type="button" class="btn btn-soft btn-sm" id="btn-clear-slots">Limpiar</button>
               <button type="button" class="btn btn-soft btn-sm" id="btn-hint" title="Gasta 1 ⚡ para revelar pistas">💡</button>
               <button type="button" class="btn btn-primary btn-sm" id="btn-heal" title="Café Sữa Đá: +HP por 1 ⚡">☕</button>
@@ -1044,38 +1212,49 @@
       }
     }
 
+    const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
+
     main.innerHTML = `<div class="view-pad battle-pad">
       <div class="battle-pinned">
         <div class="battle-topbar">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Salir</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Mapa</button>
           <span class="chip chip-jade">${esc(gym.city)}</span>
           <div style="display:flex;align-items:center;gap:4px">
+            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:4px 7px" title="Efectos de sonido">${state.sfxMuted ? '🔇' : '🔊'}</button>
             ${battle.feedback && !battle.awaitingNext && !battle.finished ? `<button type="button" class="btn btn-soft btn-sm" id="btn-last-fb" title="Ver explicación del turno anterior" style="padding:4px 7px">📖</button>` : ''}
             <span class="chip ${battle.streak >= 2 ? 'chip-gold' : ''}">Racha ${battle.streak}</span>
           </div>
         </div>
 
-        <div class="arena-box">
+        <div class="arena-box ${battle.arenaShake ? 'anim-arena-shake' : ''}">
           <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
           <div class="arena-shade"></div>
+          <div class="arena-sparks" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+
+          <div class="battle-pad-enemy" aria-hidden="true"></div>
+          <div class="battle-pad-player" aria-hidden="true"></div>
 
           <div class="fighter-hud enemy-hud">
             <div class="fh-row">
               <span class="fh-name">${esc(gym.name)}</span>
               <span class="fh-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
             </div>
-            <div class="hp-track"><div class="hp-fill ${eHpCls}" style="width:${ePct}%"></div></div>
+            <div class="hp-track">
+              <div class="hp-trail" id="enemy-hp-trail" style="width:${eTrailPct}%"></div>
+              <div class="hp-fill ${eHpCls}" style="width:${ePct}%"></div>
+            </div>
             <div class="fh-status">
               ${gym.shield ? `<span class="fh-tag shield">🛡 Escudo</span>` : ''}
-              ${battle.phase2Active ? `<span class="fh-tag phase2">🔥 Fase 2</span>` : ''}
+              ${battle.phase2Active ? `<span class="fh-tag phase2">🔥 F2</span>` : ''}
+              <span class="fh-tag" title="Carga especial del jefe">Carga <span class="charge-orbs">${chargeOrbs}</span></span>
             </div>
           </div>
 
-          <div class="enemy-sprite-wrap ${battle.enemyHit ? 'anim-hit' : ''} ${battle.phase2Active ? 'phase2-glow' : ''}">
+          <div class="enemy-sprite-wrap ${battle.enemyHit ? 'anim-hit' : ''} ${battle.enemyLunge ? 'anim-lunge-e' : ''} ${battle.phase2Active ? 'phase2-glow' : ''}">
             <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
           </div>
 
-          <div class="player-sprite-wrap ${battle.playerHit ? 'anim-hit' : ''}">
+          <div class="player-sprite-wrap ${battle.playerHit ? 'anim-hit' : ''} ${battle.playerLunge ? 'anim-lunge-p' : ''}">
             <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
           </div>
 
@@ -1084,13 +1263,18 @@
               <span class="fh-name">Tú</span>
               <span class="fh-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
             </div>
-            <div class="hp-track"><div class="hp-fill ${pHpCls}" style="width:${pPct}%"></div></div>
+            <div class="hp-track">
+              <div class="hp-trail" id="player-hp-trail" style="width:${pTrailPct}%"></div>
+              <div class="hp-fill ${pHpCls}" style="width:${pPct}%"></div>
+            </div>
             <div class="fh-status">
               <span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>
               ${battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}
             </div>
           </div>
 
+          ${renderVfxSvg(battle.vfxType)}
+          ${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}
           ${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}
         </div>
 
@@ -1102,6 +1286,16 @@
         ${scrollAreaHtml}
       </div>
     </div>`;
+
+    const bsfx = document.getElementById('btn-battle-sfx');
+    if (bsfx) {
+      bsfx.onclick = () => {
+        state.sfxMuted = !state.sfxMuted;
+        persist();
+        bsfx.textContent = state.sfxMuted ? '🔇' : '🔊';
+        toast(state.sfxMuted ? 'Efectos RPG silenciados (la voz sigue activa).' : 'Efectos RPG activados.');
+      };
+    }
 
     const pa = document.getElementById('btn-prompt-audio');
     const ps = document.getElementById('btn-prompt-slow');
@@ -1119,6 +1313,7 @@
     const nextTurnBtn = document.getElementById('btn-next-turn');
     if (nextTurnBtn) {
       nextTurnBtn.onclick = () => {
+        playSfx('cardPick');
         battle.awaitingNext = false;
         battle.turn += 1;
         rollChallenge();
@@ -1172,7 +1367,7 @@
     if (attackBtn) attackBtn.onclick = submitBattleAttack;
 
     const clearBtn = document.getElementById('btn-clear-slots');
-    if (clearBtn) clearBtn.onclick = () => { battle.slots = []; render(); };
+    if (clearBtn) clearBtn.onclick = () => { playSfx('cardRemove'); battle.slots = []; render(); };
 
     const hintBtn = document.getElementById('btn-hint');
     if (hintBtn) {
@@ -1181,6 +1376,7 @@
         if (battle.focus < 1) { toast('Necesitas 1 ⚡ de Concentración.'); return; }
         battle.focus -= 1;
         battle.hintRevealed = true;
+        playSfx('coin');
         toast('💡 Pistas reveladas para este turno.');
         render();
       };
@@ -1195,7 +1391,7 @@
         const heal = Math.round(battle.playerMaxHp * 0.28);
         battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
         playSfx('coin');
-        triggerPop(`+${heal} HP`, 'heal');
+        triggerFx(`+${heal} HP`, 'heal', null, '¡CAFÉ RECUPERA!', 'fusion');
         toast(`☕ Cà Phê Sữa Đá: +${heal} HP`);
         render();
       };
@@ -1209,6 +1405,7 @@
       btn.onclick = () => {
         const idx = Number(btn.dataset.removeSlot);
         battle.slots.splice(idx, 1);
+        playSfx('cardRemove');
         render();
       };
     });
@@ -1220,8 +1417,15 @@
         const existingIdx = battle.slots.indexOf(cid);
         if (existingIdx >= 0) {
           battle.slots.splice(existingIdx, 1);
+          playSfx('cardRemove');
         } else if (battle.slots.length < maxLen) {
           battle.slots.push(cid);
+          const matchedNow = findExactRecipe(battle.slots);
+          if (matchedNow) {
+            playSfx('fusionReady');
+          } else {
+            playSfx('cardPick');
+          }
           const card = CARDS_MAP[cid];
           if (card) playNeuralAudio(card.audio, 1.0, null, card.vi);
         } else {
@@ -1425,8 +1629,10 @@
 
   function renderDojoView(main) {
     const rates = computeRates();
-    const clickBonusW = 4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25);
-    const clickBonusD = 3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2);
+    const feverMult = getFeverMult();
+    const feverPct = Math.min(100, (feverCount / 10) * 100);
+    const clickBonusW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * feverMult);
+    const clickBonusD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * feverMult);
 
     main.innerHTML = `<div class="view-pad">
       <div class="dojo-hero">
@@ -1443,13 +1649,25 @@
         </div>
       </div>
 
-      <button type="button" class="practice-btn" id="btn-practice">
-        <div style="text-align:left">
-          <span>Practicar Pronunciación</span>
-          <span class="practice-sub">Escucha una carta al azar y gana +${clickBonusW} ✦ / +${clickBonusD} ₫</span>
+      <div class="dojo-fever-wrap">
+        <div class="dojo-fever-head">
+          <span>🔥 Fiebre de Estudio (${feverCount}/10)</span>
+          <span>Multiplicador ×${feverMult.toFixed(1)}</span>
         </div>
-        <span style="font-size:24px" aria-hidden="true">🔊</span>
-      </button>
+        <div class="dojo-fever-track">
+          <div class="dojo-fever-fill" style="width:${feverPct}%"></div>
+        </div>
+      </div>
+
+      <div class="practice-btn-wrap" id="practice-wrap">
+        <button type="button" class="practice-btn btn-arcade" id="btn-practice">
+          <div style="text-align:left">
+            <span>Practicar Pronunciación</span>
+            <span class="practice-sub">Escucha y gana +${clickBonusW} ✦ / +${clickBonusD} ₫ ${feverMult > 1 ? `(¡×${feverMult.toFixed(1)}!)` : ''}</span>
+          </div>
+          <span style="font-size:24px" aria-hidden="true">🔊</span>
+        </button>
+      </div>
 
       ${lastPracticeCard ? `<div class="feedback-card ok" style="margin-bottom:12px">
         <div class="fb-head">
@@ -1479,7 +1697,7 @@
               <p class="upg-desc">${esc(u.desc)}</p>
               <div class="upg-stat">+${u.wisdomPerSec}✦/s · +${u.dongPerSec}₫/s${u.maxHpBonus ? ` · +${u.maxHpBonus} HP` : ''}${u.atkBonus ? ` · +${u.atkBonus} ATK` : ''}</div>
             </div>
-            <button type="button" class="btn ${canBuy ? 'btn-gold' : 'btn-soft'} btn-sm" data-buy-upg="${esc(u.id)}" ${canBuy ? '' : 'disabled'}>
+            <button type="button" class="btn ${canBuy ? 'btn-arcade' : 'btn-soft'} btn-sm" data-buy-upg="${esc(u.id)}" ${canBuy ? '' : 'disabled'}>
               ${fmt(cost)} ₫
             </button>
           </article>`;
@@ -1491,12 +1709,32 @@
       const owned = DATA.CARDS.filter((c) => state.cards[c.id]);
       const card = owned[Math.floor(Math.random() * owned.length)];
       lastPracticeCard = card;
-      state.wisdom += clickBonusW;
-      state.dong += clickBonusD;
+      feverCount = Math.min(10, feverCount + 1);
+      if (feverTimer) clearTimeout(feverTimer);
+      feverTimer = setTimeout(() => {
+        feverCount = 0;
+        if (currentTab === 'dojo') render();
+      }, 7000);
+
+      const newMult = getFeverMult();
+      const gainW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * newMult);
+      const gainD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * newMult);
+      state.wisdom += gainW;
+      state.dong += gainD;
       state.stats.practiceClicks += 1;
+      playSfx(feverCount === 3 || feverCount === 6 || feverCount === 10 ? 'fusionReady' : 'coin');
       playNeuralAudio(card.audio, 1.0, null, card.vi);
       persist();
       render();
+
+      const wrap = document.getElementById('practice-wrap');
+      if (wrap) {
+        const pop = document.createElement('div');
+        pop.className = 'float-coin';
+        pop.textContent = `+${gainW}✦ +${gainD}₫`;
+        wrap.appendChild(pop);
+        setTimeout(() => pop.remove(), 880);
+      }
     };
 
     main.querySelectorAll('[data-buy-upg]').forEach((btn) => {
@@ -1545,36 +1783,95 @@
 
     persist();
     updateHud();
-    playSfx('combo');
-    playNeuralAudio(pulled[0].card.audio, 1.0, null, pulled[0].card.vi);
+    render();
 
+    // Stage 1: Interactive sealed shaking booster pack
     openModal(`
       <div class="modal-head">
         <div>
           <span class="chip chip-gold">${esc(pack.badge)}</span>
-          <h2 class="modal-vi" style="font-size:21px;margin-top:4px">¡Sobre Abierto!</h2>
+          <h2 class="modal-vi" style="font-size:20px;margin-top:4px">${esc(pack.name)}</h2>
         </div>
         <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
       </div>
-      <div class="reveal-grid">
-        ${pulled.map((p) => `
-          <button type="button" class="reveal-card" data-reveal-audio="${esc(p.card.audio)}" data-reveal-vi="${esc(p.card.vi)}">
-            <span class="chip ${p.isNew ? 'chip-jade' : ''}" style="font-size:9px;margin-bottom:4px">${p.isNew ? '¡NUEVA!' : '+6 ◈'}</span>
-            <div style="font-family:var(--font-display);font-size:14px;font-weight:800;color:#0e3328">${esc(p.card.vi)}</div>
-            <div style="font-size:10px;color:#55483a;margin-top:3px">${esc(p.card.spoken)}</div>
-          </button>
-        `).join('')}
+      <div class="pack-stage">
+        <button type="button" class="pack-rip-btn" id="btn-rip-pack" aria-label="Abrir sobre">
+          <img class="pack-rip-img" src="assets/images/pack_booster.webp" alt="Sobre sellado" />
+        </button>
+        <div style="font-size:12.5px;font-weight:800;color:#134a3a;margin-top:10px">✨ Toca el sobre para romperlo ✨</div>
       </div>
-      <div style="font-size:11.5px;color:#55483a;text-align:center;margin-bottom:10px">Toca cualquier carta para escuchar su pronunciación neuronal. Bono: +${pack.essenceBonus} ◈ Esencia</div>
-      <button type="button" class="btn btn-primary btn-block" id="btn-pack-done">¡Genial!</button>
     `);
-
     document.getElementById('btn-close-modal').onclick = closeModal;
-    document.getElementById('btn-pack-done').onclick = () => { closeModal(); render(); };
-    document.querySelectorAll('[data-reveal-audio]').forEach((btn) => {
-      btn.onclick = () => playNeuralAudio(btn.dataset.revealAudio, 1.0, btn, btn.dataset.revealVi);
-    });
-    render();
+
+    document.getElementById('btn-rip-pack').onclick = () => {
+      playSfx('packRip');
+      const btn = document.getElementById('btn-rip-pack');
+      if (btn) {
+        const fl = document.createElement('div');
+        fl.className = 'pack-flash';
+        btn.appendChild(fl);
+      }
+
+      setTimeout(() => {
+        const flipped = [false, false, false];
+        openModal(`
+          <div class="modal-head">
+            <div>
+              <span class="chip chip-gold">${esc(pack.badge)}</span>
+              <h2 class="modal-vi" style="font-size:20px;margin-top:4px">¡Voltea tus 3 cartas!</h2>
+            </div>
+            <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+          </div>
+          <div class="flip-grid">
+            ${pulled.map((p, i) => `
+              <button type="button" class="flip-card" data-flip-idx="${i}" aria-label="Revelar carta ${i + 1}">
+                <div class="flip-card-inner">
+                  <div class="flip-face flip-back">
+                    <img src="assets/images/card_back.webp" alt="Dorso de carta" />
+                  </div>
+                  <div class="flip-face flip-front">
+                    <span class="chip ${p.isNew ? 'chip-jade' : ''}" style="font-size:8.5px">${p.isNew ? '¡NUEVA!' : '+6 ◈'}</span>
+                    <div style="font-family:var(--font-display);font-size:14px;font-weight:800;color:#0e3328;line-height:1.1">${esc(p.card.vi)}</div>
+                    <div style="font-size:9.5px;color:#55483a">${esc(p.card.spoken)}</div>
+                  </div>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+          <div style="font-size:11px;color:#55483a;text-align:center;margin-bottom:10px">Bono del sobre: +${pack.essenceBonus} ◈ Esencia · Toca una carta para oírla</div>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-soft btn-sm" id="btn-flip-all" style="flex:1">Voltear todas</button>
+            <button type="button" class="btn btn-primary btn-sm" id="btn-pack-done" style="flex:1">Listo</button>
+          </div>
+        `);
+
+        document.getElementById('btn-close-modal').onclick = closeModal;
+        document.getElementById('btn-pack-done').onclick = () => { closeModal(); render(); };
+
+        const revealOne = (idx, speak) => {
+          const cardEl = document.querySelector(`[data-flip-idx="${idx}"]`);
+          const p = pulled[idx];
+          if (!flipped[idx]) {
+            flipped[idx] = true;
+            cardEl?.classList.add('flipped');
+            playSfx('cardFlip');
+          }
+          if (speak && p) {
+            playNeuralAudio(p.card.audio, 1.0, null, p.card.vi);
+          }
+        };
+
+        document.querySelectorAll('[data-flip-idx]').forEach((el) => {
+          el.onclick = () => revealOne(Number(el.dataset.flipIdx), true);
+        });
+
+        document.getElementById('btn-flip-all').onclick = () => {
+          pulled.forEach((_, idx) => {
+            setTimeout(() => revealOne(idx, idx === 0), idx * 140);
+          });
+        };
+      }, 240);
+    };
   }
 
   function renderPacksView(main) {
@@ -1596,7 +1893,7 @@
               <span class="chip" style="background:${p.color};color:#fff;border:none">${esc(p.badge)}</span>
               <h3 class="pack-title">${esc(p.name)}</h3>
               <p class="pack-sub">${esc(p.subtitle)} · +${p.essenceBonus} ◈</p>
-              <button type="button" class="btn ${canBuy ? 'btn-gold' : 'btn-soft'} btn-sm" data-open-pack="${esc(p.id)}" ${canBuy ? '' : 'disabled'}>
+              <button type="button" class="btn ${canBuy ? 'btn-arcade' : 'btn-soft'} btn-sm" data-open-pack="${esc(p.id)}" ${canBuy ? '' : 'disabled'}>
                 Abrir (${p.cost} ₫)
               </button>
             </div>
@@ -1623,6 +1920,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
+      <div class="version-stamp">VietCards Dojo · Versión 3.0 · Edición Videojuego</div>
     </div>`;
 
     main.querySelectorAll('[data-open-pack]').forEach((btn) => {
@@ -1725,7 +2023,7 @@
         const upg = UPGRADES_MAP[btn.dataset.buyUpg];
         const can = state.dong >= getUpgradeCost(upg);
         btn.disabled = !can;
-        btn.classList.toggle('btn-gold', can);
+        btn.classList.toggle('btn-arcade', can);
         btn.classList.toggle('btn-soft', !can);
       });
     }
@@ -1733,15 +2031,40 @@
 
   // ---------------- BOOTSTRAP ----------------
   document.querySelectorAll('.nav-btn').forEach((btn) => {
-    btn.addEventListener('click', () => setTab(btn.dataset.tab));
+    btn.addEventListener('click', () => {
+      playSfx('cardPick');
+      setTab(btn.dataset.tab);
+    });
   });
+
+  const globalSfxBtn = document.getElementById('btn-sfx-toggle');
+  if (globalSfxBtn) {
+    globalSfxBtn.addEventListener('click', () => {
+      state.sfxMuted = !state.sfxMuted;
+      persist();
+      updateHud();
+      toast(state.sfxMuted ? 'Efectos RPG silenciados (la voz sigue activa).' : 'Efectos RPG activados.');
+    });
+  }
 
   applyOfflineProgress();
   render();
 
   if ('serviceWorker' in navigator) {
+    const hadController = !!navigator.serviceWorker.controller;
+    let refreshing = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (hadController && !refreshing) {
+        refreshing = true;
+        window.location.reload();
+      }
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => {
+          try { reg.update(); } catch (_e) {}
+        })
+        .catch(() => {});
     });
   }
 })();

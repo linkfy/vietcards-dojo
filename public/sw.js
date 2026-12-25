@@ -1,16 +1,18 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v2';
+const CACHE_NAME = 'vietcards-dojo-v3';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2',
-  './app.js?v=2',
-  './data/curriculum.js?v=2',
+  './styles.css?v=3',
+  './app.js?v=3',
+  './data/curriculum.js?v=3',
   './manifest.json',
   './assets/images/apple-touch-icon.png',
   './assets/images/icon-192.png',
   './assets/images/icon-512.png',
+  './assets/images/map_vietnam.webp',
+  './assets/images/card_back.webp',
   './assets/images/bg_dojo_hub.webp',
   './assets/images/arena_hanoi.webp',
   './assets/images/arena_hoian.webp',

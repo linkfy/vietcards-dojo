@@ -771,7 +771,7 @@
     const skip = document.getElementById('cutin-skip');
     if (skip) skip.onclick = hideCutin;
     if (cutinTimer) clearTimeout(cutinTimer);
-    cutinTimer = setTimeout(hideCutin, 960);
+    cutinTimer = setTimeout(hideCutin, 680);
   }
 
   function showSlashCutin(kind, title, sub) {
@@ -1117,6 +1117,7 @@
       clearTimeout(battle.autoNextTimer);
       battle.autoNextTimer = null;
     }
+    clearBossSpeech();
   }
 
   function getFeverMult() {
@@ -1411,10 +1412,12 @@
       overdriveReady: false,
       dragonTurns: 0,
       freezeUntil: 0,
-      pauseUntil: Date.now() + 2600,
+      pauseUntil: Date.now() + 4400,
       chiliActive: false,
       lanternTargetId: null,
       bossSpeech: null,
+      speechTimer: null,
+      speechWordTimers: [],
       tauntShownForTurn: false,
       drops: [],
       earnedStars: 0,
@@ -1432,10 +1435,13 @@
     playNeuralAudio(gym.introAudio, 1.0, null, '');
     rollChallenge(true);
     render();
-    setTimeout(() => {
-      if (battle && !battle.finished && gym.taunts && gym.taunts[0]) showBossSpeech(gym.taunts[0], 2200);
-    }, 1050);
     startBattleTicker();
+    const introTimer = setTimeout(() => {
+      if (battle && !battle.finished && gym.introSpeech) {
+        showBossSpeech(gym.introSpeech, { stepMs: 320, holdMs: 2200 });
+      }
+    }, 700);
+    battle.speechWordTimers.push(introTimer);
   }
 
   function startEndlessBattle() {
@@ -1444,6 +1450,7 @@
 
   function advanceEndlessWave() {
     if (!battle || battle.mode !== 'endless') return;
+    clearBossSpeech();
     battle.wave += 1;
     state.stats.endlessWaves = (state.stats.endlessWaves || 0) + 1;
     if (battle.wave - 1 > (state.endless.bestWave || 0)) state.endless.bestWave = battle.wave - 1;
@@ -1472,30 +1479,121 @@
       if (spr) spr.src = nextGym.portrait;
     }
     showVsCutin(nextGym, `Torneo del Dragón · Oleada ${battle.wave}`);
+    playNeuralAudio(nextGym.introAudio, 1.0, null, '');
     toast(`🌊 ¡Oleada ${battle.wave}! (+${heal} HP)`);
     battle.turn += 1;
     rollChallenge(true);
     persist();
     patchBattleUI();
+    const introTimer = setTimeout(() => {
+      if (battle && !battle.finished && nextGym.introSpeech) {
+        showBossSpeech(nextGym.introSpeech, { stepMs: 280, holdMs: 1850 });
+      }
+    }, 700);
+    battle.speechWordTimers.push(introTimer);
   }
 
-  function showBossSpeech(text, ms = 2100) {
-    if (!battle) return;
-    battle.bossSpeech = text;
-    const arena = document.querySelector('.arena-box');
-    if (arena) {
-      arena.querySelector('.boss-speech')?.remove();
-      const el = document.createElement('div');
-      el.className = 'boss-speech';
-      el.textContent = text;
-      arena.appendChild(el);
-    }
-    setTimeout(() => {
-      if (battle && battle.bossSpeech === text) {
-        battle.bossSpeech = null;
-        document.querySelector('.boss-speech')?.remove();
+  function clearBossSpeech() {
+    if (battle) {
+      if (battle.speechTimer) {
+        clearTimeout(battle.speechTimer);
+        battle.speechTimer = null;
       }
-    }, ms);
+      if (Array.isArray(battle.speechWordTimers)) {
+        battle.speechWordTimers.forEach((id) => clearTimeout(id));
+        battle.speechWordTimers = [];
+      }
+      battle.bossSpeech = null;
+    }
+    const slot = document.getElementById('boss-speech-slot');
+    if (slot) slot.innerHTML = '';
+    const spr = document.getElementById('enemy-sprite');
+    if (spr) spr.classList.remove('is-talking');
+  }
+
+  function getSpeechMode(gym) {
+    if (state.difficulty === 'maestro') return 'none';
+    if (gym && gym.hideHints && battle && !battle.hintRevealed) return 'none';
+    return 'bilingual';
+  }
+
+  function normalizeSpeechTokens(input) {
+    if (!input) return [];
+    if (typeof input === 'string') return [{ vi: input, es: '' }];
+    if (Array.isArray(input)) {
+      return input
+        .map((t) => (typeof t === 'string' ? { vi: t, es: '' } : { vi: t.vi || '', es: t.es || '' }))
+        .filter((t) => t.vi);
+    }
+    if (typeof input === 'object' && input.vi) return [{ vi: input.vi, es: input.es || '' }];
+    return [];
+  }
+
+  function showBossSpeech(input, opts = {}) {
+    if (!battle || battle.finished) return;
+    const { stepMs = 240, holdMs = 1750, maxWords = 14 } = (typeof opts === 'number') ? { holdMs: opts } : opts;
+    const gym = GYMS_MAP[battle.gymId];
+    clearBossSpeech();
+
+    const slot = document.getElementById('boss-speech-slot');
+    if (!slot) return;
+    const spr = document.getElementById('enemy-sprite');
+    const mode = getSpeechMode(gym);
+
+    if (mode === 'none') {
+      slot.innerHTML = '<div class="boss-speech-muted" aria-hidden="true"><span class="talk-dots"><i></i><i></i><i></i></span></div>';
+      if (spr) spr.classList.add('is-talking');
+      battle.bossSpeech = { mode: 'none' };
+      battle.speechTimer = setTimeout(() => {
+        clearBossSpeech();
+      }, Math.min(1800, holdMs));
+      return;
+    }
+
+    const tokens = normalizeSpeechTokens(input).slice(0, maxWords);
+    if (!tokens.length) return;
+
+    battle.bossSpeech = { mode: 'bilingual', tokens };
+    const bubble = document.createElement('div');
+    bubble.className = 'boss-speech anime-bubble';
+    bubble.setAttribute('role', 'status');
+    bubble.setAttribute('aria-live', 'polite');
+
+    const wordEls = tokens.map((t) => {
+      const span = document.createElement('span');
+      span.className = 'bs-word';
+      const viEl = document.createElement('span');
+      viEl.className = 'bs-vi';
+      viEl.textContent = t.vi;
+      span.appendChild(viEl);
+      if (t.es) {
+        const esEl = document.createElement('span');
+        esEl.className = 'bs-es';
+        esEl.textContent = t.es;
+        span.appendChild(esEl);
+      }
+      bubble.appendChild(span);
+      return span;
+    });
+
+    slot.appendChild(bubble);
+    if (spr) spr.classList.add('is-talking');
+
+    wordEls.forEach((el, idx) => {
+      const tid = setTimeout(() => {
+        if (!battle || battle.finished || !el.isConnected) return;
+        el.classList.add('shown');
+        if (idx === wordEls.length - 1 && spr) {
+          spr.classList.remove('is-talking');
+        }
+      }, idx === 0 ? 40 : idx * stepMs);
+      battle.speechWordTimers.push(tid);
+    });
+
+    const totalMs = Math.max(stepMs, (wordEls.length - 1) * stepMs) + holdMs;
+    battle.speechTimer = setTimeout(() => {
+      clearBossSpeech();
+    }, totalMs);
   }
 
   function pauseAtbBrief(ms = 2600) {
@@ -1553,7 +1651,12 @@
     const dmg = Math.max(6, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isSpecial ? 1.3 : 0.78)));
 
     battle.enemyLunge = true;
-    showBossSpeech(isSpecial ? '¡Toma mi golpe especial!' : '¡Muy lento! ¡Mi turno!', 1900);
+    showBossSpeech(
+      isSpecial
+        ? [{ vi: 'Đòn', es: '¡golpe' }, { vi: 'đặc biệt!', es: 'especial!' }]
+        : [{ vi: 'Chậm quá!', es: '¡muy lento!' }, { vi: 'Lượt tôi!', es: '¡mi turno!' }],
+      { stepMs: 210, holdMs: 1700 }
+    );
     playSfx('error');
     haptic([35, 30]);
     patchBattleUI();
@@ -1643,10 +1746,10 @@
         }
       }
 
-      if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn) {
+      if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn && battle.challenge && !battle.challenge.audioOnly && battle.challenge.kind !== 'trap') {
         battle.tauntShownForTurn = true;
-        const t = gym.taunts ? gym.taunts[Math.floor(Math.random() * gym.taunts.length)] : '¡Date prisa!';
-        showBossSpeech(t, 2000);
+        const t = gym.taunts ? gym.taunts[Math.floor(Math.random() * gym.taunts.length)] : [{ vi: 'Nhanh lên!', es: '¡date prisa!' }];
+        showBossSpeech(t, { stepMs: 210, holdMs: 1650 });
       }
 
       if (battle.enemyAtb >= 100) {
@@ -1703,12 +1806,12 @@
     battle.tauntShownForTurn = false;
     battle.dealKey += 1;
     lastAtbTickStep = -1;
-    pauseAtbBrief(isFirstTurn ? 2600 : 1500);
+    pauseAtbBrief(isFirstTurn ? 4400 : 1500);
 
     const roll = Math.random();
     const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order) : gym.order));
 
-    if (gym.trapRate > 0 && eligibleTraps.length > 0 && roll < gym.trapRate) {
+    if (!isFirstTurn && gym.trapRate > 0 && eligibleTraps.length > 0 && roll < gym.trapRate) {
       const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
       const answerIdx = Math.floor(Math.random() * trap.options.length);
       battle.challenge = { kind: 'trap', trap, answerIdx, answer: trap.options[answerIdx] };
@@ -1727,7 +1830,7 @@
 
     if (wantsRecipe) {
       const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
-      const audioOnly = Math.random() < gym.audioOnlyRate;
+      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate;
       battle.challenge = { kind: 'recipe', recipe, audioOnly };
       battle.hand = buildBattleHand(gym, battle.challenge);
       if (audioOnly) {
@@ -1736,14 +1839,14 @@
             pauseAtbBrief(3400);
             playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
           }
-        }, isFirstTurn ? 1050 : 220);
+        }, 220);
       }
       return;
     }
 
     const candidates = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
     const card = candidates[Math.floor(Math.random() * candidates.length)] || DATA.CARDS[0];
-    const audioOnly = Math.random() < gym.audioOnlyRate;
+    const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate;
     battle.challenge = { kind: 'word', card, audioOnly };
     battle.hand = buildBattleHand(gym, battle.challenge);
     if (audioOnly) {
@@ -1752,7 +1855,7 @@
           pauseAtbBrief(2800);
           playNeuralAudio(card.audio, 1.0, null, card.vi);
         }
-      }, isFirstTurn ? 1050 : 220);
+      }, 220);
     }
   }
 
@@ -1793,7 +1896,12 @@
     battle.chiliActive = false;
     state.stats.mistakes += 1;
     battle.enemyLunge = true;
-    battle.bossSpeech = isSpecial ? '¡Mi golpe especial!' : '¡Error! ¡Contraataco!';
+    showBossSpeech(
+      isSpecial
+        ? [{ vi: 'Tuyệt chiêu!', es: '¡especial!' }]
+        : [{ vi: 'Sai rồi!', es: '¡error!' }, { vi: 'Phản đòn!', es: '¡contraataco!' }],
+      { stepMs: 210, holdMs: 1650 }
+    );
     clearComboRibbon();
     playSfx('error');
     haptic([40, 25, 40]);
@@ -1837,10 +1945,11 @@
     if (gym.phase2 && !battle.phase2Active && battle.enemyHp <= Math.round(battle.enemyMaxHp * 0.5) && battle.enemyHp > 0) {
       battle.phase2Active = true;
       showSlashCutin('phase2', `🔥 ${gym.name} · FASE 2`, '¡Ahora sus ataques son más rápidos y feroces!');
-      showBossSpeech('¡Ahora peleo en serio!', 2000);
+      showBossSpeech([{ vi: 'Bây giờ', es: 'ahora' }, { vi: 'nghiêm túc!', es: '¡en serio!' }], { stepMs: 240, holdMs: 1850 });
     }
     if (battle.enemyHp <= 0) {
       clearComboRibbon();
+      clearBossSpeech();
       if (battle.mode === 'endless') {
         playSfx('victoryFanfare');
         FX.confetti(30);
@@ -2073,7 +2182,12 @@
           if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
           chargeOverdrive(isParry ? 42 : isFast ? 38 : 28);
           battle.chiliActive = false;
-          battle.bossSpeech = isParry ? '¡Me interrumpiste!' : '¡Ugh! ¡Qué buena frase!';
+          showBossSpeech(
+            isParry
+              ? [{ vi: 'Cắt lời', es: '¡me' }, { vi: 'tôi rồi!', es: 'cortaste!' }]
+              : [{ vi: 'Câu hay!', es: '¡buena frase!' }],
+            { stepMs: 200, holdMs: 1450 }
+          );
           const banner = isParry ? '⚡ ¡PARRY ×1.45!' : chiliMult > 1 ? '¡CHILE ×2!' : gym.shield ? '¡ESCUDO ROTO!' : isFast ? '⚡ ¡VELOZ!' : `¡FUSIÓN ${target.powerMult}×!`;
           triggerFx(`-${dmg}!`, '', 'fusion', banner, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
 
@@ -2154,7 +2268,15 @@
           if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
           chargeOverdrive(isParry ? 32 : isFast ? 28 : 20);
           battle.chiliActive = false;
-          battle.bossSpeech = isParry ? '¡Buen reflejo!' : brokeShield ? '¡Mi Escudo…!' : isFast ? '¡Qué rapidez!' : null;
+          if (isParry) {
+            showBossSpeech([{ vi: 'Phản xạ', es: '¡buen' }, { vi: 'tốt!', es: 'reflejo!' }], { stepMs: 200, holdMs: 1400 });
+          } else if (brokeShield) {
+            showBossSpeech([{ vi: 'Khiên của', es: '¡mi' }, { vi: 'tôi…!', es: 'escudo!' }], { stepMs: 200, holdMs: 1400 });
+          } else if (isFast) {
+            showBossSpeech([{ vi: 'Nhanh quá!', es: '¡qué rápido!' }], { stepMs: 200, holdMs: 1300 });
+          } else {
+            clearBossSpeech();
+          }
 
           const banner = isParry ? '⚡ ¡PARRY ×1.45!' : brokeShield ? '¡ESCUDO ROTO!' : gym.shield ? 'ESCUDO ACTIVO' : hasWeak ? '¡DÉBIL ×1.25!' : isFast ? '⚡ ¡VELOZ!' : null;
           triggerFx(gym.shield && !brokeShield ? `🛡️ -${dmg}` : `-${dmg}`, gym.shield && !brokeShield ? 'shield' : '', 'slash', banner, brokeShield || isParry ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
@@ -2232,7 +2354,7 @@
         if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
         chargeOverdrive(isParry ? 38 : 30);
         battle.chiliActive = false;
-        battle.bossSpeech = '¡Buen oído…!';
+        showBossSpeech([{ vi: 'Tai tinh', es: '¡buen' }, { vi: 'đấy…!', es: 'oído!' }], { stepMs: 200, holdMs: 1400 });
         triggerFx(`-${dmg}!`, '', 'fusion', isParry ? '⚡ ¡PARRY TONAL!' : '¡CRÍTICO TONAL!', 'fusion', `+${coinBonus} ₫`);
 
         const fb = {
@@ -2288,7 +2410,7 @@
     } else if (itemId === 'freeze') {
       state.items.freeze -= 1;
       battle.freezeUntil = Date.now() + 10000;
-      battle.bossSpeech = '¡Qué frío…!';
+      showBossSpeech([{ vi: 'Lạnh quá…!', es: '¡qué frío!' }], { stepMs: 220, holdMs: 1650 });
       playSfx('shield');
       FX.burstArena(true, ['#7ce7ff', '#d4f6ff', '#fff'], 20);
       triggerFx('❄', 'shield', null, '¡RIVAL CONGELADO 10s!', '');
@@ -2340,7 +2462,11 @@
   function render() {
     updateHud();
     const appEl = document.getElementById('app');
-    if (appEl) appEl.classList.toggle('in-battle', currentTab === 'battle' && !!battle);
+    if (appEl) {
+      appEl.classList.toggle('in-battle', currentTab === 'battle' && !!battle);
+      appEl.classList.remove('tab-battle', 'tab-deck', 'tab-phrases', 'tab-dojo', 'tab-packs');
+      appEl.classList.add(`tab-${currentTab}`);
+    }
     const main = document.getElementById('main-view');
     if (currentTab === 'battle') {
       if (battle) {
@@ -2608,6 +2734,7 @@
           <div id="battle-combo-ribbon"></div>
         </div>
 
+        <div id="boss-speech-slot" class="boss-speech-slot"></div>
         <div id="battle-prompt-slot"></div>
         <div id="battle-tray-slot"></div>
       </div>
@@ -2757,7 +2884,7 @@
     // Transient FX overlay (keeps arena untouched)
     const fxOv = document.getElementById('battle-fx-overlay');
     if (fxOv) {
-      fxOv.innerHTML = `${battle.bossSpeech ? `<div class="boss-speech">${esc(battle.bossSpeech)}</div>` : ''}${renderVfxSvg(battle.vfxType)}${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}`;
+      fxOv.innerHTML = `${renderVfxSvg(battle.vfxType)}${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}`;
     }
 
     // Clear one-shot animation flags after patching
@@ -3920,7 +4047,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 5.0 · Arcade Dragón</div>
+      <div class="version-stamp">VietCards Dojo · Versión 5.1 · Arcade Ilustrado</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

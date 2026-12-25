@@ -29,7 +29,7 @@
       relics[r.id] = 0;
     });
     return {
-      version: 2,
+      version: 3,
       wisdom: 45,
       dong: 120,
       essence: 15,
@@ -37,6 +37,9 @@
       cardStars,
       cardCopies,
       gymWins: {},
+      gymStars: {},
+      starMilestonesClaimed: [],
+      favCardId: null,
       items: { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
       relics,
       discoveredRecipes: [],
@@ -44,6 +47,14 @@
       upgrades,
       difficulty: 'desafio',
       sfxMuted: false,
+      bgmMuted: false,
+      fastFlow: true,
+      dailyStreak: { count: 0, lastDate: '' },
+      daily: { date: '', quests: [], claimed: [] },
+      achievements: [],
+      chestCharge: 0,
+      freeSpinDate: '',
+      endless: { bestWave: 0, bestCombo: 0, runs: 0 },
       stats: {
         battlesWon: 0,
         battlesLost: 0,
@@ -52,6 +63,13 @@
         packsOpened: 0,
         practiceClicks: 0,
         mergesDone: 0,
+        trapsHit: 0,
+        parryCount: 0,
+        fastHits: 0,
+        perfectWins: 0,
+        dragonUnleashed: 0,
+        rouletteSpins: 0,
+        endlessWaves: 0,
       },
       lastSaved: Date.now(),
     };
@@ -71,18 +89,23 @@
         if (cardCopies[cid] == null) cardCopies[cid] = 0;
       });
       const gymWins = { ...(parsed.gymWins || {}) };
+      const gymStars = { ...(parsed.gymStars || {}) };
       const badges = Array.isArray(parsed.badges) ? parsed.badges : [];
       badges.forEach((gid) => {
         if (!gymWins[gid]) gymWins[gid] = 1;
+        if (!gymStars[gid]) gymStars[gid] = 1;
       });
       return {
         ...base,
         ...parsed,
-        version: 2,
+        version: 3,
         cards,
         cardStars,
         cardCopies,
         gymWins,
+        gymStars,
+        starMilestonesClaimed: Array.isArray(parsed.starMilestonesClaimed) ? parsed.starMilestonesClaimed : [],
+        favCardId: parsed.favCardId && cards[parsed.favCardId] ? parsed.favCardId : null,
         items: parsed.items ? { coffee: 0, freeze: 0, chili: 0, lantern: 0, ...parsed.items } : { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
         relics: { ...base.relics, ...(parsed.relics || {}) },
         upgrades: { ...base.upgrades, ...(parsed.upgrades || {}) },
@@ -91,6 +114,18 @@
         badges,
         difficulty: DATA.DIFFICULTIES[parsed.difficulty] ? parsed.difficulty : 'desafio',
         sfxMuted: !!parsed.sfxMuted,
+        bgmMuted: !!parsed.bgmMuted,
+        fastFlow: parsed.fastFlow !== false,
+        dailyStreak: parsed.dailyStreak && typeof parsed.dailyStreak === 'object'
+          ? { count: parsed.dailyStreak.count || 0, lastDate: parsed.dailyStreak.lastDate || '' }
+          : base.dailyStreak,
+        daily: parsed.daily && typeof parsed.daily === 'object'
+          ? { date: parsed.daily.date || '', quests: Array.isArray(parsed.daily.quests) ? parsed.daily.quests : [], claimed: Array.isArray(parsed.daily.claimed) ? parsed.daily.claimed : [] }
+          : base.daily,
+        achievements: Array.isArray(parsed.achievements) ? parsed.achievements : [],
+        chestCharge: Number(parsed.chestCharge || 0),
+        freeSpinDate: parsed.freeSpinDate || '',
+        endless: { ...base.endless, ...(parsed.endless || {}) },
       };
     } catch (_err) {
       return createDefaultSave();
@@ -157,6 +192,17 @@
   let audioCtx = null;
   let activeAudioBtn = null;
 
+  let bgmDuckUntil = 0;
+  let bgmTimer = null;
+  let bgmStep = 0;
+  const PENTATONIC = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.51];
+
+  function haptic(pattern = 12) {
+    try {
+      if (navigator && typeof navigator.vibrate === 'function') navigator.vibrate(pattern);
+    } catch (_e) {}
+  }
+
   function unlockAudioContext() {
     try {
       if (!audioCtx) {
@@ -166,6 +212,7 @@
       if (audioCtx && audioCtx.state === 'suspended') {
         audioCtx.resume().catch(() => {});
       }
+      ensureBgmLoop();
     } catch (_e) {}
   }
   document.addEventListener('pointerdown', unlockAudioContext, { passive: true, once: false });
@@ -176,16 +223,79 @@
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(freq, t);
+    osc.frequency.setValueAtTime(Math.max(20, freq), t);
     if (endFreq && endFreq !== freq) {
       osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + dur);
     }
-    gain.gain.setValueAtTime(vol, t);
+    gain.gain.setValueAtTime(Math.max(0.001, vol), t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain);
     gain.connect(audioCtx.destination);
     osc.start(t);
     osc.stop(t + dur + 0.02);
+  }
+
+  function playNoiseBurst(centerFreq, q, dur, vol) {
+    if (!audioCtx || audioCtx.state !== 'running') return;
+    const bufferSize = Math.max(1, Math.floor(audioCtx.sampleRate * dur));
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(centerFreq, audioCtx.currentTime);
+    filter.Q.setValueAtTime(q, audioCtx.currentTime);
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    noise.start();
+    noise.stop(audioCtx.currentTime + dur + 0.02);
+  }
+
+  function playGong() {
+    playTone(130.8, 128, 'sine', 0, 1.35, 0.14);
+    playTone(261.6, 257, 'triangle', 0, 0.95, 0.08);
+    playTone(392.0, 386, 'sine', 0.01, 0.75, 0.05);
+  }
+
+  function playTaiko() {
+    playTone(115, 42, 'sine', 0, 0.38, 0.24);
+    playNoiseBurst(160, 1.4, 0.14, 0.09);
+  }
+
+  function playTick(urgent = false) {
+    if (state.sfxMuted) return;
+    try {
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      playTone(urgent ? 940 : 680, urgent ? 880 : 620, 'sine', 0, 0.035, urgent ? 0.05 : 0.03);
+    } catch (_e) {}
+  }
+
+  function playComboSfx(kind, step = 0) {
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const idx = Math.max(0, Math.min(PENTATONIC.length - 1, step));
+      const f = PENTATONIC[idx];
+      if (kind === 'pick') {
+        playTone(f, f * 1.12, 'triangle', 0, 0.08, 0.08);
+        playNoiseBurst(1800, 2.5, 0.04, 0.025);
+      } else if (kind === 'hit') {
+        playTone(f * 0.5, f * 0.25, 'triangle', 0, 0.14, 0.14);
+        playTone(f, f * 1.02, 'sine', 0.03, 0.16, 0.09);
+        playNoiseBurst(900, 1.2, 0.09, 0.06);
+      } else if (kind === 'parry') {
+        playTone(880, 1320, 'triangle', 0, 0.14, 0.14);
+        playTone(1320, 1760, 'sine', 0.05, 0.22, 0.12);
+        playNoiseBurst(2600, 2.2, 0.08, 0.07);
+      }
+    } catch (_e) {}
   }
 
   function playSfx(kind) {
@@ -203,36 +313,70 @@
         playTone(1046.5, 1046.5, 'triangle', 0.12, 0.24, 0.09);
       } else if (kind === 'hit') {
         playTone(290, 75, 'triangle', 0, 0.15, 0.18);
-        playTone(180, 60, 'square', 0.02, 0.08, 0.05);
+        playNoiseBurst(750, 1.2, 0.08, 0.06);
       } else if (kind === 'shield') {
         playTone(900, 520, 'sine', 0, 0.16, 0.11);
         playTone(1240, 880, 'triangle', 0.04, 0.12, 0.06);
+      } else if (kind === 'shatter') {
+        playNoiseBurst(2400, 1.6, 0.2, 0.11);
+        playTone(1280, 420, 'triangle', 0, 0.22, 0.1);
       } else if (kind === 'combo') {
         playTone(523.25, 523.25, 'triangle', 0, 0.12, 0.13);
         playTone(659.25, 659.25, 'triangle', 0.07, 0.12, 0.13);
         playTone(783.99, 783.99, 'triangle', 0.14, 0.14, 0.14);
         playTone(1046.5, 1046.5, 'sine', 0.21, 0.3, 0.14);
+        playNoiseBurst(1600, 1.5, 0.12, 0.045);
       } else if (kind === 'victoryFanfare') {
-        playTone(523.25, 523.25, 'triangle', 0, 0.14, 0.15);
-        playTone(659.25, 659.25, 'triangle', 0.12, 0.14, 0.15);
-        playTone(783.99, 783.99, 'triangle', 0.24, 0.16, 0.15);
-        playTone(1046.5, 1046.5, 'triangle', 0.38, 0.45, 0.16);
+        playGong();
+        playTone(523.25, 523.25, 'triangle', 0.05, 0.14, 0.14);
+        playTone(659.25, 659.25, 'triangle', 0.17, 0.14, 0.14);
+        playTone(783.99, 783.99, 'triangle', 0.29, 0.16, 0.14);
+        playTone(1046.5, 1046.5, 'triangle', 0.43, 0.48, 0.16);
+      } else if (kind === 'taiko') {
+        playTaiko();
+      } else if (kind === 'gong') {
+        playGong();
       } else if (kind === 'defeat') {
         playTone(330, 311, 'sawtooth', 0, 0.18, 0.07);
         playTone(261, 220, 'sawtooth', 0.18, 0.26, 0.07);
       } else if (kind === 'error') {
         playTone(170, 95, 'sawtooth', 0, 0.22, 0.09);
       } else if (kind === 'coin') {
-        playTone(988, 988, 'sine', 0, 0.08, 0.09);
-        playTone(1319, 1319, 'sine', 0.07, 0.18, 0.09);
+        playTone(988, 988, 'sine', 0, 0.07, 0.085);
+        playTone(1319, 1319, 'sine', 0.06, 0.14, 0.085);
+      } else if (kind === 'coinCascade') {
+        [988, 1175, 1319, 1568].forEach((f, i) => playTone(f, f, 'sine', i * 0.055, 0.12, 0.065));
       } else if (kind === 'packRip') {
-        playTone(180, 620, 'sawtooth', 0, 0.16, 0.07);
-        playTone(523.25, 1046.5, 'triangle', 0.1, 0.24, 0.12);
+        playNoiseBurst(1200, 0.9, 0.18, 0.1);
+        playTone(523.25, 1046.5, 'triangle', 0.08, 0.24, 0.11);
       } else if (kind === 'cardFlip') {
-        playTone(360, 720, 'triangle', 0, 0.09, 0.1);
-        playTone(1046.5, 1046.5, 'sine', 0.06, 0.16, 0.08);
+        playNoiseBurst(2100, 3.0, 0.05, 0.04);
+        playTone(360, 720, 'triangle', 0, 0.09, 0.09);
+        playTone(1046.5, 1046.5, 'sine', 0.05, 0.15, 0.07);
+      } else if (kind === 'starPop') {
+        playTone(659.25, 1046.5, 'triangle', 0, 0.14, 0.11);
       }
     } catch (_e) {}
+  }
+
+  // Soft procedural pentatonic đàn tranh + trống ambient BGM (auto-ducks on MP3 speech!)
+  function ensureBgmLoop() {
+    if (bgmTimer || typeof setInterval !== 'function') return;
+    const calmNotes = [261.63, 329.63, 392.0, 440.0, 523.25, 440.0, 392.0, 329.63];
+    const battleNotes = [293.66, 392.0, 440.0, 523.25, 440.0, 587.33, 523.25, 392.0];
+    bgmTimer = setInterval(() => {
+      if (state.bgmMuted || !audioCtx || audioCtx.state !== 'running') return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      const inB = currentTab === 'battle' && !!battle && !battle.finished;
+      const duck = Date.now() < bgmDuckUntil ? 0.28 : 1.0;
+      const seq = inB ? battleNotes : calmNotes;
+      const freq = seq[bgmStep % seq.length];
+      playTone(freq, freq * 0.996, 'triangle', 0, inB ? 0.36 : 0.65, (inB ? 0.022 : 0.015) * duck);
+      if (inB && bgmStep % 4 === 0) {
+        playTone(92, 52, 'sine', 0, 0.18, (battle.phase2Active ? 0.055 : 0.032) * duck);
+      }
+      bgmStep += 1;
+    }, 520);
   }
 
   function clearAudioHighlight() {
@@ -242,9 +386,10 @@
     }
   }
 
-  function playNeuralAudio(src, rate = 1.0, btnEl = null, fallbackText = '') {
+  function playNeuralAudio(src, rate = 1.0, btnEl = null, fallbackText = '', onEndCb = null) {
     unlockAudioContext();
     clearAudioHighlight();
+    bgmDuckUntil = Date.now() + 2600;
     if (currentAudio) {
       try {
         currentAudio.pause();
@@ -255,6 +400,11 @@
       btnEl.classList.add('playing');
       activeAudioBtn = btnEl;
     }
+    if (typeof Audio === 'undefined') {
+      clearAudioHighlight();
+      if (onEndCb) onEndCb();
+      return;
+    }
     const audio = new Audio(src);
     audio.preservesPitch = true;
     audio.webkitPreservesPitch = true;
@@ -262,10 +412,14 @@
     audio.playbackRate = rate;
     currentAudio = audio;
 
-    audio.addEventListener('ended', clearAudioHighlight, { once: true });
+    audio.addEventListener('ended', () => {
+      bgmDuckUntil = Math.min(bgmDuckUntil, Date.now() + 200);
+      clearAudioHighlight();
+      if (onEndCb) onEndCb();
+    }, { once: true });
     audio.addEventListener('error', () => {
       clearAudioHighlight();
-      if (fallbackText && 'speechSynthesis' in window) {
+      if (fallbackText && typeof window !== 'undefined' && 'speechSynthesis' in window) {
         try {
           window.speechSynthesis.cancel();
           const u = new SpeechSynthesisUtterance(fallbackText);
@@ -274,14 +428,447 @@
           window.speechSynthesis.speak(u);
         } catch (_e) {}
       }
+      if (onEndCb) onEndCb();
     }, { once: true });
 
     const p = audio.play();
     if (p && typeof p.catch === 'function') {
       p.catch(() => {
         clearAudioHighlight();
+        if (onEndCb) onEndCb();
       });
     }
+  }
+
+  // ---------------- DUAL-CANVAS FX ENGINE (60fps DPR-safe) ----------------
+  const FX = {
+    globalCanvas: null,
+    globalCtx: null,
+    globalParticles: [],
+    flyingCoins: [],
+    globalRaf: null,
+    arenaCanvas: null,
+    arenaCtx: null,
+    arenaParticles: [],
+    weatherParticles: [],
+    projectiles: [],
+    slashes: [],
+    arenaTheme: 'hanoi',
+    arenaRaf: null,
+    initGlobal() {
+      const c = document.getElementById('global-fx-canvas');
+      if (!c || !c.getContext) return;
+      this.globalCanvas = c;
+      this.globalCtx = c.getContext('2d');
+      this.resizeCanvas(c, this.globalCtx);
+    },
+    attachArena(canvas, theme) {
+      if (!canvas || !canvas.getContext) return;
+      this.arenaCanvas = canvas;
+      this.arenaCtx = canvas.getContext('2d');
+      this.arenaTheme = theme || 'hanoi';
+      this.arenaParticles = [];
+      this.projectiles = [];
+      this.slashes = [];
+      this.weatherParticles = [];
+      this.resizeCanvas(canvas, this.arenaCtx);
+      const count = 14;
+      for (let i = 0; i < count; i++) this.weatherParticles.push(this.makeWeather(true));
+      this.startArenaLoop();
+    },
+    detachArena() {
+      if (this.arenaRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.arenaRaf);
+      this.arenaRaf = null;
+      this.arenaCanvas = null;
+      this.arenaCtx = null;
+    },
+    resizeCanvas(c, ctx) {
+      if (!c || !ctx) return;
+      const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
+      const rect = c.getBoundingClientRect ? c.getBoundingClientRect() : { width: 390, height: 150 };
+      const w = Math.max(1, Math.round(rect.width));
+      const h = Math.max(1, Math.round(rect.height));
+      if (c.width !== w * dpr || c.height !== h * dpr) {
+        c.width = w * dpr;
+        c.height = h * dpr;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c._cssW = w;
+      c._cssH = h;
+    },
+    makeWeather(randomY = false) {
+      const w = (this.arenaCanvas && this.arenaCanvas._cssW) || 370;
+      const h = (this.arenaCanvas && this.arenaCanvas._cssH) || 150;
+      const th = this.arenaTheme;
+      if (th === 'hanoi') return { x: Math.random() * w, y: randomY ? Math.random() * h : -8, vx: 0.25 + Math.random() * 0.3, vy: 0.35 + Math.random() * 0.45, r: 2.5 + Math.random() * 2.5, c: '#ffb7d5', a: 0.7 };
+      if (th === 'saigon') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.4, vy: -(0.35 + Math.random() * 0.55), r: 1.8 + Math.random() * 2.2, c: '#ffd07d', a: 0.65 };
+      if (th === 'hoian') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 10, vx: (Math.random() - 0.5) * 0.25, vy: -(0.45 + Math.random() * 0.4), r: 3.5 + Math.random() * 2.5, c: '#ffaf42', a: 0.85, glow: true };
+      if (th === 'halong') return { x: randomY ? Math.random() * w : -12, y: Math.random() * h, vx: 0.65 + Math.random() * 0.5, vy: (Math.random() - 0.5) * 0.12, r: 4 + Math.random() * 5, c: '#a4f3f5', a: 0.22 };
+      if (th === 'hue') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.45, vy: -(0.6 + Math.random() * 0.6), r: 2 + Math.random() * 2.5, c: '#ff5d47', a: 0.78 };
+      return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.5, vy: -(0.5 + Math.random() * 0.7), r: 2 + Math.random() * 2, c: '#66ffd1', a: 0.8, glow: true };
+    },
+    startArenaLoop() {
+      if (this.arenaRaf || typeof requestAnimationFrame !== 'function') return;
+      const tick = () => {
+        if (!this.arenaCanvas || !this.arenaCtx) { this.arenaRaf = null; return; }
+        this.resizeCanvas(this.arenaCanvas, this.arenaCtx);
+        const ctx = this.arenaCtx;
+        const w = this.arenaCanvas._cssW || 370;
+        const h = this.arenaCanvas._cssH || 150;
+        ctx.clearRect(0, 0, w, h);
+
+        // Weather ambient layer
+        for (let i = 0; i < this.weatherParticles.length; i++) {
+          const p = this.weatherParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          if (p.y < -14 || p.y > h + 14 || p.x < -16 || p.x > w + 16) {
+            this.weatherParticles[i] = this.makeWeather(false);
+            continue;
+          }
+          ctx.globalAlpha = p.a;
+          if (p.glow) { ctx.shadowBlur = 10; ctx.shadowColor = p.c; } else { ctx.shadowBlur = 0; }
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+        ctx.globalAlpha = 1;
+
+        // Curved Bézier projectiles
+        const now = Date.now();
+        for (let i = this.projectiles.length - 1; i >= 0; i--) {
+          const pr = this.projectiles[i];
+          const t = Math.min(1, (now - pr.t0) / pr.dur);
+          const u = 1 - t;
+          const x = u * u * pr.x0 + 2 * u * t * pr.cx + t * t * pr.x1;
+          const y = u * u * pr.y0 + 2 * u * t * pr.cy + t * t * pr.y1;
+          this.arenaParticles.push({ x, y, vx: (Math.random() - 0.5) * 1.4, vy: (Math.random() - 0.5) * 1.4, r: pr.r * 0.6, life: 1, decay: 0.09, c: pr.color });
+          ctx.save();
+          ctx.shadowBlur = 16;
+          ctx.shadowColor = pr.color;
+          ctx.fillStyle = '#fffde6';
+          ctx.beginPath();
+          ctx.arc(x, y, pr.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+          if (t >= 1) {
+            this.projectiles.splice(i, 1);
+            if (pr.onImpact) pr.onImpact();
+          }
+        }
+
+        // Calligraphic slashes
+        for (let i = this.slashes.length - 1; i >= 0; i--) {
+          const sl = this.slashes[i];
+          sl.life -= 0.08;
+          if (sl.life <= 0) { this.slashes.splice(i, 1); continue; }
+          ctx.save();
+          ctx.globalAlpha = sl.life;
+          ctx.strokeStyle = sl.color;
+          ctx.lineWidth = sl.w * sl.life;
+          ctx.lineCap = 'round';
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = sl.color;
+          ctx.beginPath();
+          ctx.moveTo(sl.x1, sl.y1);
+          ctx.quadraticCurveTo(sl.cx, sl.cy, sl.x2, sl.y2);
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // Combat burst particles
+        for (let i = this.arenaParticles.length - 1; i >= 0; i--) {
+          const p = this.arenaParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += p.g || 0;
+          p.life -= p.decay;
+          if (p.life <= 0) { this.arenaParticles.splice(i, 1); continue; }
+          ctx.globalAlpha = p.life;
+          ctx.fillStyle = p.c;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, Math.max(0.6, p.r * p.life), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+        this.arenaRaf = requestAnimationFrame(tick);
+      };
+      this.arenaRaf = requestAnimationFrame(tick);
+    },
+    launchProjectile(fromPlayer, color, onImpact, dur = 240) {
+      if (!this.arenaCanvas) { if (onImpact) onImpact(); return; }
+      const w = this.arenaCanvas._cssW || 370;
+      const h = this.arenaCanvas._cssH || 150;
+      const x0 = fromPlayer ? w * 0.2 : w * 0.8;
+      const y0 = fromPlayer ? h * 0.72 : h * 0.28;
+      const x1 = fromPlayer ? w * 0.8 : w * 0.2;
+      const y1 = fromPlayer ? h * 0.28 : h * 0.72;
+      const cx = w * 0.5;
+      const cy = fromPlayer ? h * 0.14 : h * 0.86;
+      this.projectiles.push({ x0, y0, x1, y1, cx, cy, r: 7.5, color, dur, t0: Date.now(), onImpact });
+    },
+    burstArena(fromEnemy, colors, count = 18) {
+      if (!this.arenaCanvas) return;
+      const w = this.arenaCanvas._cssW || 370;
+      const h = this.arenaCanvas._cssH || 150;
+      const ox = fromEnemy ? w * 0.8 : w * 0.2;
+      const oy = fromEnemy ? h * 0.34 : h * 0.66;
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
+        const spd = 2.1 + Math.random() * 4.5;
+        this.arenaParticles.push({
+          x: ox, y: oy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, g: 0.12,
+          r: 2.5 + Math.random() * 3.5, life: 1, decay: 0.032 + Math.random() * 0.025,
+          c: colors[i % colors.length],
+        });
+      }
+      this.slashes.push({
+        x1: ox - 32, y1: oy + 24, x2: ox + 32, y2: oy - 24,
+        cx: ox + (Math.random() - 0.5) * 20, cy: oy - 12,
+        w: 7, life: 1, color: colors[0],
+      });
+    },
+    startGlobalLoop() {
+      if (this.globalRaf || typeof requestAnimationFrame !== 'function') return;
+      if (!this.globalCanvas) this.initGlobal();
+      if (!this.globalCanvas || !this.globalCtx) return;
+      const tick = () => {
+        if (!this.globalParticles.length && !this.flyingCoins.length) {
+          this.globalCtx.clearRect(0, 0, this.globalCanvas._cssW || 400, this.globalCanvas._cssH || 844);
+          this.globalRaf = null;
+          return;
+        }
+        this.resizeCanvas(this.globalCanvas, this.globalCtx);
+        const ctx = this.globalCtx;
+        const w = this.globalCanvas._cssW || 390;
+        const h = this.globalCanvas._cssH || 844;
+        ctx.clearRect(0, 0, w, h);
+
+        for (let i = this.globalParticles.length - 1; i >= 0; i--) {
+          const p = this.globalParticles[i];
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vy += p.g;
+          p.rot += p.vr;
+          p.life -= p.decay;
+          if (p.life <= 0) { this.globalParticles.splice(i, 1); continue; }
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.rot);
+          ctx.globalAlpha = p.life;
+          ctx.fillStyle = p.c;
+          if (p.shape === 'rect') ctx.fillRect(-p.r, -p.r * 0.55, p.r * 2, p.r * 1.1);
+          else { ctx.beginPath(); ctx.arc(0, 0, p.r, 0, Math.PI * 2); ctx.fill(); }
+          ctx.restore();
+        }
+
+        const now = Date.now();
+        for (let i = this.flyingCoins.length - 1; i >= 0; i--) {
+          const fc = this.flyingCoins[i];
+          const t = Math.min(1, (now - fc.t0) / fc.dur);
+          const e = 1 - Math.pow(1 - t, 3);
+          const x = fc.x0 + (fc.x1 - fc.x0) * e + Math.sin(t * Math.PI) * fc.arc;
+          const y = fc.y0 + (fc.y1 - fc.y0) * e - Math.sin(t * Math.PI) * 34;
+          ctx.save();
+          ctx.fillStyle = '#ffd24c';
+          ctx.strokeStyle = '#6b4302';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(x, y, 6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#5b3800';
+          ctx.font = 'bold 7px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('₫', x, y + 0.5);
+          ctx.restore();
+          if (t >= 1) this.flyingCoins.splice(i, 1);
+        }
+        this.globalRaf = requestAnimationFrame(tick);
+      };
+      this.globalRaf = requestAnimationFrame(tick);
+    },
+    confetti(count = 46) {
+      if (!this.globalCanvas) this.initGlobal();
+      if (!this.globalCanvas) return;
+      const w = this.globalCanvas._cssW || 390;
+      const colors = ['#ffcf4d', '#42e09c', '#ff6e40', '#fff6d9', '#5eead4', '#e04830'];
+      for (let i = 0; i < count; i++) {
+        this.globalParticles.push({
+          x: w * (0.2 + Math.random() * 0.6), y: 120 + Math.random() * 140,
+          vx: (Math.random() - 0.5) * 7.5, vy: -5.5 - Math.random() * 5, g: 0.22,
+          r: 3 + Math.random() * 4, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.25,
+          life: 1, decay: 0.014 + Math.random() * 0.01, c: colors[i % colors.length], shape: i % 2 ? 'rect' : 'dot',
+        });
+      }
+      this.startGlobalLoop();
+    },
+    burstGlobal(x, y, color = '#ffcf4d', count = 14) {
+      if (!this.globalCanvas) this.initGlobal();
+      if (!this.globalCanvas) return;
+      for (let i = 0; i < count; i++) {
+        const ang = (Math.PI * 2 * i) / count;
+        const spd = 2 + Math.random() * 4;
+        this.globalParticles.push({
+          x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, g: 0.14,
+          r: 2.5 + Math.random() * 2.5, rot: 0, vr: 0,
+          life: 1, decay: 0.04, c: color, shape: 'dot',
+        });
+      }
+      this.startGlobalLoop();
+    },
+    flyCoinsFrom(el, count = 6) {
+      if (!this.globalCanvas) this.initGlobal();
+      const target = document.getElementById('res-dong');
+      if (!this.globalCanvas || !el || !el.getBoundingClientRect) return;
+      const r0 = el.getBoundingClientRect();
+      const r1 = target && target.getBoundingClientRect ? target.getBoundingClientRect() : { left: 260, top: 20, width: 30, height: 18 };
+      const x0 = r0.left + r0.width * 0.5;
+      const y0 = r0.top + r0.height * 0.5;
+      const x1 = r1.left + r1.width * 0.5 || 270;
+      const y1 = r1.top + r1.height * 0.5 || 22;
+      for (let i = 0; i < count; i++) {
+        this.flyingCoins.push({ x0, y0, x1, y1, arc: (Math.random() - 0.5) * 60, t0: Date.now() + i * 55, dur: 520 });
+      }
+      this.startGlobalLoop();
+    },
+  };
+
+  // ---------------- CINEMATIC CUT-INS ----------------
+  let cutinTimer = null;
+  function hideCutin() {
+    if (cutinTimer) { clearTimeout(cutinTimer); cutinTimer = null; }
+    const root = document.getElementById('cutin-root');
+    if (root) { root.classList.add('hidden'); root.innerHTML = ''; }
+  }
+
+  function showVsCutin(gym, labelOverride = null) {
+    const root = document.getElementById('cutin-root');
+    if (!root) return;
+    playSfx('taiko');
+    haptic([20, 30, 40]);
+    root.innerHTML = `<div class="vs-curtain" id="cutin-skip">
+      <div class="vs-panel top">
+        <div class="vs-panel-txt" style="text-align:right">
+          <h3>${esc(gym.name)}</h3>
+          <p>${esc(labelOverride || `${gym.title} · ${gym.city}`)}</p>
+        </div>
+        <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
+      </div>
+      <div class="vs-emblem">VS</div>
+      <div class="vs-panel bottom">
+        <img src="assets/images/player_trainer.webp" alt="Tú" />
+        <div class="vs-panel-txt">
+          <h3>¡Tú!</h3>
+          <p>${esc(getRankName())}</p>
+        </div>
+      </div>
+    </div>`;
+    root.classList.remove('hidden');
+    const skip = document.getElementById('cutin-skip');
+    if (skip) skip.onclick = hideCutin;
+    if (cutinTimer) clearTimeout(cutinTimer);
+    cutinTimer = setTimeout(hideCutin, 960);
+  }
+
+  function showSlashCutin(kind, title, sub) {
+    const root = document.getElementById('cutin-root');
+    if (!root) return;
+    playSfx(kind === 'dragon' ? 'gong' : 'taiko');
+    haptic([30, 20, 50]);
+    root.innerHTML = `<div class="slash-cutin ${kind}">
+      <div class="slash-cutin-title">${esc(title)}</div>
+      <div class="slash-cutin-sub">${esc(sub)}</div>
+    </div>`;
+    root.classList.remove('hidden');
+    if (cutinTimer) clearTimeout(cutinTimer);
+    cutinTimer = setTimeout(hideCutin, 920);
+  }
+
+  // ---------------- DAILY STREAK, QUESTS, ACHIEVEMENTS, MILESTONES ----------------
+  function todayKey() {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function yesterdayKey() {
+    const d = new Date(Date.now() - 86400000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  function ensureDailyState() {
+    const today = todayKey();
+    if (state.dailyStreak.lastDate !== today) {
+      if (state.dailyStreak.lastDate === yesterdayKey()) {
+        state.dailyStreak.count = (state.dailyStreak.count || 0) + 1;
+      } else {
+        state.dailyStreak.count = 1;
+      }
+      state.dailyStreak.lastDate = today;
+      persist();
+    }
+    if (state.daily.date !== today || !state.daily.quests.length) {
+      const pool = DATA.DAILY_QUEST_POOL || [];
+      let seed = 0;
+      for (let i = 0; i < today.length; i++) seed = (seed * 31 + today.charCodeAt(i)) % 9973;
+      const picked = [];
+      const used = new Set();
+      while (picked.length < 3 && used.size < pool.length) {
+        const idx = (seed + picked.length * 3 + used.size) % pool.length;
+        const tpl = pool[idx];
+        if (!used.has(tpl.id)) {
+          used.add(tpl.id);
+          picked.push({ id: tpl.id, progress: 0 });
+        } else {
+          seed += 1;
+        }
+      }
+      state.daily = { date: today, quests: picked, claimed: [] };
+      persist();
+    }
+  }
+
+  function recordQuestProgress(type, amount = 1) {
+    ensureDailyState();
+    const poolMap = Object.fromEntries((DATA.DAILY_QUEST_POOL || []).map((q) => [q.id, q]));
+    let changed = false;
+    state.daily.quests.forEach((q) => {
+      const tpl = poolMap[q.id];
+      if (tpl && tpl.type === type && q.progress < tpl.target) {
+        q.progress = Math.min(tpl.target, q.progress + amount);
+        changed = true;
+      }
+    });
+    if (changed) persist();
+  }
+
+  function getTotalGymStars() {
+    return Object.values(state.gymStars || {}).reduce((a, b) => a + (Number(b) || 0), 0);
+  }
+
+  function countClaimableBadges() {
+    ensureDailyState();
+    const poolMap = Object.fromEntries((DATA.DAILY_QUEST_POOL || []).map((q) => [q.id, q]));
+    let n = 0;
+    state.daily.quests.forEach((q) => {
+      const tpl = poolMap[q.id];
+      if (tpl && q.progress >= tpl.target && !state.daily.claimed.includes(q.id)) n += 1;
+    });
+    (DATA.ACHIEVEMENTS || []).forEach((a) => {
+      if (!state.achievements.includes(a.id) && a.check(state)) n += 1;
+    });
+    const totStars = getTotalGymStars();
+    (DATA.STAR_MILESTONES || []).forEach((m) => {
+      if (totStars >= m.stars && !state.starMilestonesClaimed.includes(m.stars)) n += 1;
+    });
+    return n;
+  }
+
+  function canSpinRoulette() {
+    return state.freeSpinDate !== todayKey() || (state.chestCharge || 0) >= 3;
   }
 
   // ---------------- HELPERS ----------------
@@ -446,6 +1033,11 @@
     const hideHint = !!opts.hideHint;
     const isBorrowed = inBattle && !unlocked;
     const isLantern = !!opts.lanternHighlight;
+    const isWeak = !!opts.weakHit;
+    const isFav = state.favCardId === card.id;
+    const isElim = !!opts.eliminated;
+    const isFoil = unlocked && star >= 2;
+    const dealIdx = opts.dealIdx;
 
     const extraCls = [
       selectedIdx >= 0 ? 'selected' : '',
@@ -453,6 +1045,11 @@
       isBorrowed ? 'borrowed' : '',
       isLantern ? 'lantern-glow' : '',
       mergeReady ? 'merge-ready' : '',
+      isFoil ? 'foil' : '',
+      isWeak ? 'weak-hit' : '',
+      isFav ? 'fav-card' : '',
+      isElim ? 'eliminated' : '',
+      dealIdx != null ? 'card-deal-in' : '',
     ].filter(Boolean).join(' ');
 
     const hintText = !unlocked && !inBattle
@@ -470,13 +1067,14 @@
 
     const showCopyBar = !inBattle && unlocked;
     const copyPct = mc.maxed ? 100 : Math.min(100, Math.round((copies / mc.copiesNeeded) * 100));
+    const styleAttr = dealIdx != null ? `style="--deal-i:${dealIdx}"` : '';
 
-    return `<button type="button" class="v-card ${extraCls}" data-card-id="${esc(card.id)}" ${opts.disabled ? 'disabled' : ''}>
+    return `<button type="button" class="v-card ${extraCls}" ${styleAttr} data-card-id="${esc(card.id)}" ${opts.disabled || isElim ? 'disabled' : ''}>
       ${selectedIdx >= 0 ? `<span class="vc-order-badge">${selectedIdx + 1}</span>` : ''}
       ${mergeReady ? `<span class="merge-badge">⬆ FUSIONAR</span>` : ''}
       <div class="vc-strip" style="${stripBg}">
-        <span>${type.icon} ${esc(type.name)}</span>
-        <span class="vc-stars" title="${unlocked ? `Rango ${star}/5` : `Tier ${card.tier}`}">${isBorrowed ? 'Prestada' : unlocked ? `${starsStr} ${inBattle ? `Nv.${lvl}` : ''}` : `T${card.tier}`}</span>
+        <span>${isFav ? '⭐' : type.icon} ${esc(type.name)}${isWeak ? '<span class="weak-dot">×1.25</span>' : ''}</span>
+        <span class="vc-stars" title="${unlocked ? `Rango ${star}/5` : `Tier ${card.tier}`}">${isBorrowed ? 'Prestada' : unlocked ? `${starsStr}${inBattle ? ` Nv.${lvl}` : ''}` : `T${card.tier}`}</span>
       </div>
       <div class="vc-body">
         <div class="vc-vi">${esc(card.vi)}</div>
@@ -501,14 +1099,23 @@
   let labFeedback = null;
   let lastPracticeCard = null;
   let feverCount = 0;
+  let feverExpiresAt = 0;
   let feverTimer = null;
+  let dojoQuiz = null;
   let battle = null; // Active battle state object
   let battleTickId = null;
+  let battleMounted = false;
+  let lastHud = { wisdom: -1, dong: -1, essence: -1 };
+  let lastAtbTickStep = -1;
 
   function stopBattleTicker() {
     if (battleTickId) {
       clearInterval(battleTickId);
       battleTickId = null;
+    }
+    if (battle && battle.autoNextTimer) {
+      clearTimeout(battle.autoNextTimer);
+      battle.autoNextTimer = null;
     }
   }
 
@@ -519,17 +1126,52 @@
     return 1.0;
   }
 
+  function bumpPill(id) {
+    const el = document.getElementById(id);
+    if (!el || !el.parentElement) return;
+    const pill = el.parentElement;
+    pill.classList.remove('bump');
+    void pill.offsetWidth;
+    pill.classList.add('bump');
+    setTimeout(() => pill.classList.remove('bump'), 220);
+  }
+
   function updateHud() {
-    document.getElementById('res-wisdom').textContent = fmt(state.wisdom);
-    document.getElementById('res-dong').textContent = fmt(state.dong);
-    document.getElementById('res-essence').textContent = fmt(state.essence);
-    document.getElementById('hud-rank').textContent = `${getRankName()} · ${state.badges.length}/6 Medallas`;
+    const wEl = document.getElementById('res-wisdom');
+    const dEl = document.getElementById('res-dong');
+    const eEl = document.getElementById('res-essence');
+    const w = Math.floor(state.wisdom);
+    const d = Math.floor(state.dong);
+    const e = Math.floor(state.essence);
+    if (wEl) wEl.textContent = fmt(w);
+    if (dEl) dEl.textContent = fmt(d);
+    if (eEl) eEl.textContent = fmt(e);
+    if (lastHud.wisdom >= 0) {
+      if (w > lastHud.wisdom) bumpPill('res-wisdom');
+      if (d > lastHud.dong) bumpPill('res-dong');
+      if (e > lastHud.essence) bumpPill('res-essence');
+    }
+    lastHud = { wisdom: w, dong: d, essence: e };
+    const rEl = document.getElementById('hud-rank');
+    if (rEl) rEl.textContent = `${getRankName()} · ${state.badges.length}/6 Medallas`;
     const sfxBtn = document.getElementById('btn-sfx-toggle');
-    if (sfxBtn) sfxBtn.textContent = state.sfxMuted ? '🔇' : '🔊';
+    if (sfxBtn) {
+      sfxBtn.textContent = state.sfxMuted ? '🔇' : '🔊';
+      sfxBtn.classList.toggle('muted', !!state.sfxMuted);
+    }
+    const bgmBtn = document.getElementById('btn-bgm-toggle');
+    if (bgmBtn) {
+      bgmBtn.textContent = state.bgmMuted ? '♪' : '🎵';
+      bgmBtn.classList.toggle('muted', !!state.bgmMuted);
+    }
   }
 
   function setTab(tab) {
-    if (tab !== 'battle') stopBattleTicker();
+    if (tab !== 'battle') {
+      stopBattleTicker();
+      FX.detachArena();
+      battleMounted = false;
+    }
     currentTab = tab;
     document.querySelectorAll('.nav-btn').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.tab === tab);
@@ -557,6 +1199,8 @@
   function showMergeCeremony(cardId, oldPower, newPower, oldYield, newYield, newStar) {
     const card = CARDS_MAP[cardId];
     playSfx('victoryFanfare');
+    haptic([25, 30, 50]);
+    FX.confetti(48);
     playNeuralAudio(card.audio, 1.0, null, card.vi);
     openModal(`
       <div style="text-align:center">
@@ -594,6 +1238,7 @@
     const canUpgrade = unlocked && lvl < 10 && state.wisdom >= upgCost.wisdom && state.essence >= upgCost.essence;
     const mc = getMergeCost(cardId);
     const canMerge = canMergeCard(cardId);
+    const isFav = state.favCardId === cardId;
     const linkedRecipes = DATA.RECIPES.filter((r) => r.cards.includes(cardId)).slice(0, 4);
 
     openModal(`
@@ -609,6 +1254,7 @@
       <div class="audio-row" style="margin-bottom:8px">
         <button type="button" class="audio-btn" id="modal-audio-normal">▶ Normal (1.0x)</button>
         <button type="button" class="audio-btn slow" id="modal-audio-slow">🐢 Lento (0.72x)</button>
+        ${unlocked ? `<button type="button" class="btn ${isFav ? 'btn-gold' : 'btn-soft'} btn-sm" id="btn-fav-card" title="Compañera: +15% ATK de su tipo y +2₫ en sus golpes">${isFav ? '⭐ Compañera' : '☆ Favorita'}</button>` : ''}
       </div>
 
       <div class="meaning-box">
@@ -654,6 +1300,18 @@
     document.getElementById('modal-audio-normal').onclick = (e) => playNeuralAudio(card.audio, 1.0, e.currentTarget, card.vi);
     document.getElementById('modal-audio-slow').onclick = (e) => playNeuralAudio(card.audio, 0.72, e.currentTarget, card.vi);
 
+    const favBtn = document.getElementById('btn-fav-card');
+    if (favBtn) {
+      favBtn.onclick = () => {
+        state.favCardId = state.favCardId === cardId ? null : cardId;
+        playSfx(state.favCardId ? 'fusionReady' : 'cardRemove');
+        persist();
+        toast(state.favCardId ? `⭐ ${card.vi} es tu Compañera (+15% tipo ${type.name} y +2₫).` : 'Compañera desactivada.');
+        showCardModal(cardId);
+        if (currentTab === 'deck') render();
+      };
+    }
+
     const mergeBtn = document.getElementById('btn-merge-card');
     if (mergeBtn) {
       mergeBtn.onclick = () => {
@@ -662,6 +1320,7 @@
         const oldYield = getCardCoinYield(cardId);
         state.cardCopies[cardId] = (state.cardCopies[cardId] || 0) - mc.copiesNeeded;
         state.dong -= mc.dongCost;
+        recordQuestProgress('spend', mc.dongCost);
         state.cardStars[cardId] = star + 1;
         state.stats.mergesDone = (state.stats.mergesDone || 0) + 1;
         persist();
@@ -688,68 +1347,139 @@
   }
 
   // ---------------- BATTLE ENGINE ----------------
-  function startBattle(gymId) {
-    const gym = GYMS_MAP[gymId];
+  // ---------------- BATTLE ENGINE (v5 Persistent Arena & Fast-Flow) ----------------
+  function startBattle(gymId, mode = 'gym') {
+    const isEndless = mode === 'endless';
+    const gym = isEndless ? DATA.GYMS[0] : GYMS_MAP[gymId];
     if (!gym) return;
+    stopBattleTicker();
+    hideCutin();
+    battleMounted = false;
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const rates = computeRates();
     const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult);
 
     battle = {
+      mode: isEndless ? 'endless' : 'gym',
+      wave: isEndless ? 1 : 0,
+      endlessBlessings: { fusionMult: 1, atbAdd: 0, goldMult: 1, odMult: 1 },
+      choosingBlessing: false,
+      blessingChoices: [],
       gymId: gym.id,
-      enemyHp: gym.hp,
-      enemyMaxHp: gym.hp,
+      enemyHp: isEndless ? Math.round(gym.hp * 0.92) : gym.hp,
+      enemyMaxHp: isEndless ? Math.round(gym.hp * 0.92) : gym.hp,
       playerHp: playerMaxHp,
       playerMaxHp,
       focus: 3,
       maxFocus: 5,
       streak: 0,
+      maxStreak: 0,
+      mistakesInBattle: 0,
       turn: 1,
       phase2Active: false,
       slots: [],
+      eliminatedIds: [],
       hintRevealed: false,
       challenge: null,
       feedback: null,
       awaitingNext: false,
+      comboRibbon: null,
+      autoNextTimer: null,
       hand: [],
+      dealKey: 0,
       finished: null, // 'win' | 'lose'
       enemyHit: false,
       playerHit: false,
+      shieldCracking: false,
       bossCharge: 0,
       prevEnemyPct: 100,
       prevPlayerPct: 100,
       vfxType: null,
       effText: null,
       effKind: '',
-      projDir: null,
       coinBurstText: null,
       arenaShake: false,
+      hitstopFlash: false,
+      parryFlash: false,
       playerLunge: false,
       enemyLunge: false,
       popText: null,
       popKind: '',
-      // v4 Live Pressure & Tactics
+      fxSeq: 0,
       enemyAtb: 0,
       overdrive: 0,
+      overdriveReady: false,
       dragonTurns: 0,
       freezeUntil: 0,
-      pauseUntil: Date.now() + 1800,
+      pauseUntil: Date.now() + 2600,
       chiliActive: false,
       lanternTargetId: null,
       bossSpeech: null,
       tauntShownForTurn: false,
       drops: [],
+      earnedStars: 0,
+      chestOpened: false,
+      firstTimeWin: false,
     };
 
-    // Play professor intro voice line inside the click gesture
+    if (isEndless) {
+      state.endless.runs = (state.endless.runs || 0) + 1;
+      persist();
+    }
+
+    currentTab = 'battle';
+    showVsCutin(gym, isEndless ? 'Torneo del Dragón · Oleada 1' : `${gym.title} · ${gym.city}`);
     playNeuralAudio(gym.introAudio, 1.0, null, '');
-    rollChallenge();
+    rollChallenge(true);
     render();
-    if (gym.taunts && gym.taunts[0]) showBossSpeech(gym.taunts[0], 2400);
+    setTimeout(() => {
+      if (battle && !battle.finished && gym.taunts && gym.taunts[0]) showBossSpeech(gym.taunts[0], 2200);
+    }, 1050);
     startBattleTicker();
   }
 
-  function showBossSpeech(text, ms = 2200) {
+  function startEndlessBattle() {
+    startBattle(DATA.GYMS[0].id, 'endless');
+  }
+
+  function advanceEndlessWave() {
+    if (!battle || battle.mode !== 'endless') return;
+    battle.wave += 1;
+    state.stats.endlessWaves = (state.stats.endlessWaves || 0) + 1;
+    if (battle.wave - 1 > (state.endless.bestWave || 0)) state.endless.bestWave = battle.wave - 1;
+    recordQuestProgress('wave', 1);
+    const gymPool = DATA.GYMS;
+    const nextGym = gymPool[(battle.wave - 1) % gymPool.length];
+    const scale = 1 + (battle.wave - 1) * 0.14;
+    battle.gymId = nextGym.id;
+    battle.enemyMaxHp = Math.round(nextGym.hp * 0.72 * scale);
+    battle.enemyHp = battle.enemyMaxHp;
+    battle.prevEnemyPct = 100;
+    battle.phase2Active = false;
+    battle.bossCharge = 0;
+    battle.enemyAtb = 0;
+    const heal = Math.round(battle.playerMaxHp * 0.25);
+    battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
+    battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
+    battle.choosingBlessing = false;
+    FX.attachArena(document.getElementById('arena-fx-canvas'), nextGym.theme || 'hanoi');
+    const arenaBox = document.querySelector('.arena-box');
+    if (arenaBox) {
+      arenaBox.className = `arena-box arena-theme-${nextGym.theme || 'hanoi'}`;
+      const bg = arenaBox.querySelector('.arena-bg');
+      if (bg) bg.src = nextGym.arena;
+      const spr = arenaBox.querySelector('.enemy-sprite-wrap img');
+      if (spr) spr.src = nextGym.portrait;
+    }
+    showVsCutin(nextGym, `Torneo del Dragón · Oleada ${battle.wave}`);
+    toast(`🌊 ¡Oleada ${battle.wave}! (+${heal} HP)`);
+    battle.turn += 1;
+    rollChallenge(true);
+    persist();
+    patchBattleUI();
+  }
+
+  function showBossSpeech(text, ms = 2100) {
     if (!battle) return;
     battle.bossSpeech = text;
     const arena = document.querySelector('.arena-box');
@@ -773,10 +1503,46 @@
     battle.pauseUntil = Math.max(battle.pauseUntil || 0, Date.now() + ms);
   }
 
+  function clearComboRibbon() {
+    if (!battle) return;
+    if (battle.autoNextTimer) { clearTimeout(battle.autoNextTimer); battle.autoNextTimer = null; }
+    battle.comboRibbon = null;
+    const slot = document.getElementById('battle-combo-ribbon');
+    if (slot) slot.innerHTML = '';
+  }
+
+  function scheduleNextTurnFast(delayMs = 1350) {
+    if (!battle || battle.finished) return;
+    if (battle.autoNextTimer) clearTimeout(battle.autoNextTimer);
+    battle.autoNextTimer = setTimeout(() => {
+      if (!battle || battle.finished || battle.choosingBlessing) return;
+      clearComboRibbon();
+      battle.awaitingNext = false;
+      battle.turn += 1;
+      rollChallenge(false);
+      patchBattleUI();
+    }, delayMs);
+  }
+
+  function unleashDragonOverdrive() {
+    if (!battle || battle.finished || !battle.overdriveReady) return;
+    battle.overdriveReady = false;
+    battle.overdrive = 0;
+    battle.dragonTurns = 3;
+    pauseAtbBrief(3000);
+    state.stats.dragonUnleashed = (state.stats.dragonUnleashed || 0) + 1;
+    persist();
+    showSlashCutin('dragon', '🐉 ¡ALIENTO DEL DRAGÓN!', '3 turnos · ×1.8 daño y ×2 ₫ · Rival frenado 3 s');
+    FX.burstArena(true, ['#ffdf6b', '#42e09c', '#fff6d9'], 28);
+    FX.confetti(26);
+    patchBattleUI();
+  }
+
   function triggerEnemyTimedAttack() {
-    if (!battle || battle.finished || battle.awaitingNext) return;
+    if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing) return;
     const gym = GYMS_MAP[battle.gymId];
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
     const phaseMult = battle.phase2Active ? 1.25 : 1.0;
     battle.enemyAtb = 0;
     battle.tauntShownForTurn = false;
@@ -784,41 +1550,65 @@
     battle.bossCharge = Math.min(3, battle.bossCharge + 1);
     const isSpecial = battle.bossCharge >= 3;
     if (isSpecial) battle.bossCharge = 0;
-    const dmg = Math.max(6, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * (isSpecial ? 1.3 : 0.78)));
-    battle.playerHp = Math.max(0, battle.playerHp - dmg);
-    battle.streak = 0;
-    battle.playerHit = true;
-    battle.enemyLunge = true;
-    battle.arenaShake = true;
-    battle.projDir = 'from-enemy';
-    playSfx('error');
-    showBossSpeech(isSpecial ? '¡Toma mi golpe especial!' : '¡Muy lento! ¡Mi turno!', 1900);
-    triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ESPECIAL RIVAL!' : '¡ATAQUE POR TIEMPO!', '');
+    const dmg = Math.max(6, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isSpecial ? 1.3 : 0.78)));
 
-    if (battle.playerHp <= 0) {
-      battle.finished = 'lose';
-      stopBattleTicker();
-      state.stats.battlesLost += 1;
-      const consolationW = Math.round(gym.rewardWisdom * 0.25);
-      const consolationD = Math.round(gym.rewardDong * 0.2);
-      state.wisdom += consolationW;
-      state.dong += consolationD;
-      battle.loseRewards = { w: consolationW, d: consolationD };
-      playSfx('defeat');
-      persist();
-      updateHud();
-    } else {
-      pauseAtbBrief(1400);
+    battle.enemyLunge = true;
+    showBossSpeech(isSpecial ? '¡Toma mi golpe especial!' : '¡Muy lento! ¡Mi turno!', 1900);
+    playSfx('error');
+    haptic([35, 30]);
+    patchBattleUI();
+
+    FX.launchProjectile(false, isSpecial ? '#ff2a1a' : '#ff7b45', () => {
+      if (!battle || battle.finished) return;
+      battle.playerHp = Math.max(0, battle.playerHp - dmg);
+      battle.streak = 0;
+      battle.mistakesInBattle += 1;
+      battle.playerHit = true;
+      battle.arenaShake = true;
+      FX.burstArena(false, ['#ff5c42', '#ffb199', '#8f140d'], isSpecial ? 26 : 16);
+      triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ESPECIAL RIVAL!' : '¡ATAQUE POR TIEMPO!', '');
+
+      if (battle.playerHp <= 0) {
+        handleDefeat(gym);
+      } else {
+        pauseAtbBrief(1500);
+      }
+      patchBattleUI();
+    }, 230);
+  }
+
+  function handleDefeat(gym) {
+    battle.finished = 'lose';
+    stopBattleTicker();
+    state.stats.battlesLost += 1;
+    const waveBonus = battle.mode === 'endless' ? Math.max(0, (battle.wave - 1) * 45) : 0;
+    const consolationW = Math.round(gym.rewardWisdom * 0.25) + waveBonus;
+    const consolationD = Math.round(gym.rewardDong * 0.2) + waveBonus;
+    state.wisdom += consolationW;
+    state.dong += consolationD;
+    if (battle.mode === 'endless' && battle.wave > 1) {
+      const dropCount = Math.min(4, Math.floor(battle.wave / 2) + 1);
+      const pool = DATA.CARDS.filter((c) => state.cards[c.id] || c.tier <= Math.min(6, Math.ceil(battle.wave / 2) + 1));
+      battle.drops = [];
+      for (let i = 0; i < dropCount; i++) {
+        battle.drops.push(grantCardDrop(pool[Math.floor(Math.random() * pool.length)].id));
+      }
     }
-    render();
+    battle.loseRewards = { w: consolationW, d: consolationD };
+    playSfx('defeat');
+    persist();
+    updateHud();
   }
 
   function startBattleTicker() {
     stopBattleTicker();
+    lastAtbTickStep = -1;
     battleTickId = setInterval(() => {
-      if (!battle || battle.finished || battle.awaitingNext || currentTab !== 'battle') return;
+      if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing || battle.comboRibbon || currentTab !== 'battle') return;
+      if (typeof document !== 'undefined' && document.hidden) return;
       const modalOpen = !document.getElementById('modal-root')?.classList.contains('hidden');
-      if (modalOpen) return;
+      const cutinOpen = !document.getElementById('cutin-root')?.classList.contains('hidden');
+      if (modalOpen || cutinOpen) return;
 
       const now = Date.now();
       const arena = document.querySelector('.arena-box');
@@ -833,7 +1623,8 @@
       const gym = GYMS_MAP[battle.gymId];
       const bellSlow = 1 + (state.relics.goldBell || 0) * 0.12;
       const phaseSpeed = battle.phase2Active ? 1.18 : 1.0;
-      const effectiveSec = Math.max(5.5, (gym.atbSec || 13) * bellSlow / phaseSpeed);
+      const endlessAdd = battle.mode === 'endless' ? (battle.endlessBlessings.atbAdd || 0) : 0;
+      const effectiveSec = Math.max(5.5, ((gym.atbSec || 13) + endlessAdd) * bellSlow / phaseSpeed);
       battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
 
       if (fill) {
@@ -842,6 +1633,14 @@
       }
       if (arena) {
         arena.classList.toggle('arena-danger', battle.enemyAtb >= 72);
+      }
+
+      if (battle.enemyAtb >= 75) {
+        const tickBucket = Math.floor(battle.enemyAtb / 6);
+        if (tickBucket !== lastAtbTickStep) {
+          lastAtbTickStep = tickBucket;
+          playTick(battle.enemyAtb >= 88);
+        }
       }
 
       if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn) {
@@ -860,14 +1659,17 @@
     const ownedIds = Object.keys(state.cards);
     const handSet = new Set();
 
-    // Always guarantee every card needed for the target answer is in the hand!
     if (challenge && challenge.kind === 'recipe' && challenge.recipe) {
       challenge.recipe.cards.forEach((id) => handSet.add(id));
     } else if (challenge && challenge.kind === 'word' && challenge.card) {
       handSet.add(challenge.card.id);
     }
 
-    // Add gym-themed distractors first, then any other unlocked cards up to 9
+    // Prioritize favorite companion card when it fits naturally in distractors
+    if (state.favCardId && CARDS_MAP[state.favCardId] && handSet.size < 9) {
+      handSet.add(state.favCardId);
+    }
+
     const pool = [...gym.allowedCards, ...ownedIds].filter((id) => CARDS_MAP[id]);
     const uniquePool = [...new Set(pool)];
     for (let i = uniquePool.length - 1; i > 0; i--) {
@@ -878,13 +1680,11 @@
       if (handSet.size >= 9) break;
       handSet.add(id);
     }
-    // Ensure at least 6 cards even at the very start
     for (const c of DATA.CARDS) {
       if (handSet.size >= 9) break;
       if (state.cards[c.id]) handSet.add(c.id);
     }
 
-    // Shuffle hand order so players actually read & assemble!
     const hand = Array.from(handSet);
     for (let i = hand.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -893,66 +1693,73 @@
     return hand;
   }
 
-  function rollChallenge() {
+  function rollChallenge(isFirstTurn = false) {
     const gym = GYMS_MAP[battle.gymId];
     battle.slots = [];
+    battle.eliminatedIds = [];
     battle.hintRevealed = false;
     battle.lanternTargetId = null;
     battle.enemyAtb = 0;
     battle.tauntShownForTurn = false;
-    pauseAtbBrief(1400);
+    battle.dealKey += 1;
+    lastAtbTickStep = -1;
+    pauseAtbBrief(isFirstTurn ? 2600 : 1500);
 
     const roll = Math.random();
-    const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= gym.order);
+    const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order) : gym.order));
 
-    // 1. Tone Trap challenge
     if (gym.trapRate > 0 && eligibleTraps.length > 0 && roll < gym.trapRate) {
       const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
       const answerIdx = Math.floor(Math.random() * trap.options.length);
-      battle.challenge = {
-        kind: 'trap',
-        trap,
-        answerIdx,
-        answer: trap.options[answerIdx],
-      };
+      battle.challenge = { kind: 'trap', trap, answerIdx, answer: trap.options[answerIdx] };
       battle.hand = [];
+      setTimeout(() => {
+        if (battle && !battle.finished && battle.challenge && battle.challenge.kind === 'trap') {
+          pauseAtbBrief(3200);
+          playNeuralAudio(battle.challenge.answer.audio, 1.0, null, battle.challenge.answer.vi);
+        }
+      }, isFirstTurn ? 1050 : 220);
       return;
     }
 
-    // 2. Sentence Fusion recipe challenge
-    const gymRecipes = gym.allowedRecipes
-      .map((id) => RECIPES_MAP[id])
-      .filter(Boolean);
-    const wantsRecipe =
-      gymRecipes.length > 0 &&
-      (gym.shield || Math.random() < (gym.order === 1 ? 0.55 : 0.78));
+    const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
+    const wantsRecipe = gymRecipes.length > 0 && (gym.shield || Math.random() < (gym.order === 1 ? 0.55 : 0.78));
 
     if (wantsRecipe) {
       const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
       const audioOnly = Math.random() < gym.audioOnlyRate;
-      battle.challenge = {
-        kind: 'recipe',
-        recipe,
-        audioOnly,
-      };
+      battle.challenge = { kind: 'recipe', recipe, audioOnly };
       battle.hand = buildBattleHand(gym, battle.challenge);
+      if (audioOnly) {
+        setTimeout(() => {
+          if (battle && !battle.finished && battle.challenge && battle.challenge.recipe === recipe) {
+            pauseAtbBrief(3400);
+            playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
+          }
+        }, isFirstTurn ? 1050 : 220);
+      }
       return;
     }
 
-    // 3. Single-word challenge
     const candidates = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
     const card = candidates[Math.floor(Math.random() * candidates.length)] || DATA.CARDS[0];
     const audioOnly = Math.random() < gym.audioOnlyRate;
-    battle.challenge = {
-      kind: 'word',
-      card,
-      audioOnly,
-    };
+    battle.challenge = { kind: 'word', card, audioOnly };
     battle.hand = buildBattleHand(gym, battle.challenge);
+    if (audioOnly) {
+      setTimeout(() => {
+        if (battle && !battle.finished && battle.challenge && battle.challenge.card === card) {
+          pauseAtbBrief(2800);
+          playNeuralAudio(card.audio, 1.0, null, card.vi);
+        }
+      }, isFirstTurn ? 1050 : 220);
+    }
   }
 
   function triggerFx(popText, popKind, vfxType = null, effText = null, effKind = '', coinBurstText = null) {
     if (!battle) return;
+    battle.fxSeq += 1;
+    const seq = battle.fxSeq;
     battle.popText = popText;
     battle.popKind = popKind;
     battle.vfxType = vfxType;
@@ -960,66 +1767,58 @@
     battle.effKind = effKind;
     battle.coinBurstText = coinBurstText;
     setTimeout(() => {
-      if (battle && battle.popText === popText) {
+      if (battle && battle.fxSeq === seq) {
         battle.popText = null;
         battle.vfxType = null;
         battle.effText = null;
-        battle.projDir = null;
         battle.coinBurstText = null;
-        document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner, .proj-orb, .vfx-ring, .coin-burst').forEach((el) => el.remove());
+        document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner, .coin-burst').forEach((el) => el.remove());
       }
     }, 900);
-  }
-
-  function triggerPop(text, kind) {
-    triggerFx(text, kind, null, null, '');
   }
 
   function applyEnemyCounter(gym, mult, reasonText, extraFb) {
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const phaseMult = battle.phase2Active ? 1.25 : 1.0;
+    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
     battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
     battle.bossCharge = Math.min(3, battle.bossCharge + 1);
     const isSpecial = battle.bossCharge >= 3;
     const specialMult = isSpecial ? 1.4 : 1.0;
     if (isSpecial) battle.bossCharge = 0;
 
-    const dmg = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * mult * specialMult));
-    battle.playerHp = Math.max(0, battle.playerHp - dmg);
+    const dmg = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * mult * specialMult));
     battle.streak = 0;
+    battle.mistakesInBattle += 1;
     battle.chiliActive = false;
     state.stats.mistakes += 1;
-    battle.playerHit = true;
     battle.enemyLunge = true;
-    battle.arenaShake = true;
-    battle.projDir = 'from-enemy';
     battle.bossSpeech = isSpecial ? '¡Mi golpe especial!' : '¡Error! ¡Contraataco!';
+    clearComboRibbon();
     playSfx('error');
-    triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ATAQUE ESPECIAL!' : null, '');
+    haptic([40, 25, 40]);
+    patchBattleUI();
 
-    battle.feedback = {
-      ok: false,
-      title: `${isSpecial ? '💥 Especial · ' : ''}${reasonText} (-${dmg} HP)`,
-      ...extraFb,
-    };
-
-    if (battle.playerHp <= 0) {
-      battle.finished = 'lose';
-      stopBattleTicker();
-      state.stats.battlesLost += 1;
-      const consolationW = Math.round(gym.rewardWisdom * 0.25);
-      const consolationD = Math.round(gym.rewardDong * 0.2);
-      state.wisdom += consolationW;
-      state.dong += consolationD;
-      battle.loseRewards = { w: consolationW, d: consolationD };
-      playSfx('defeat');
-      persist();
-      updateHud();
-    } else {
-      battle.awaitingNext = true;
-      persist();
-    }
-    render();
+    FX.launchProjectile(false, isSpecial ? '#ff2a1a' : '#ff5c42', () => {
+      if (!battle || battle.finished) return;
+      battle.playerHp = Math.max(0, battle.playerHp - dmg);
+      battle.playerHit = true;
+      battle.arenaShake = true;
+      FX.burstArena(false, ['#ff5c42', '#ffd2b8', '#8f140d'], isSpecial ? 26 : 16);
+      triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ATAQUE ESPECIAL!' : null, '');
+      battle.feedback = {
+        ok: false,
+        title: `${isSpecial ? '💥 Especial · ' : ''}${reasonText} (-${dmg} HP)`,
+        ...extraFb,
+      };
+      if (battle.playerHp <= 0) {
+        handleDefeat(gym);
+      } else {
+        battle.awaitingNext = true;
+        persist();
+      }
+      patchBattleUI();
+    }, 220);
   }
 
   function grantCardDrop(cardId) {
@@ -1037,18 +1836,50 @@
   function checkVictory(gym) {
     if (gym.phase2 && !battle.phase2Active && battle.enemyHp <= Math.round(battle.enemyMaxHp * 0.5) && battle.enemyHp > 0) {
       battle.phase2Active = true;
-      battle.bossSpeech = '¡Ahora peleo en serio!';
-      toast(`¡${gym.name} entra en FASE 2! Sus ataques son más rápidos y fuertes.`);
+      showSlashCutin('phase2', `🔥 ${gym.name} · FASE 2`, '¡Ahora sus ataques son más rápidos y feroces!');
+      showBossSpeech('¡Ahora peleo en serio!', 2000);
     }
     if (battle.enemyHp <= 0) {
+      clearComboRibbon();
+      if (battle.mode === 'endless') {
+        playSfx('victoryFanfare');
+        FX.confetti(30);
+        if (battle.wave % 2 === 0) {
+          battle.choosingBlessing = true;
+          const pool = [...DATA.ENDLESS_BLESSINGS];
+          const picks = [];
+          while (picks.length < 2 && pool.length) {
+            picks.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+          }
+          battle.blessingChoices = picks;
+          patchBattleUI();
+        } else {
+          advanceEndlessWave();
+        }
+        return true;
+      }
+
       battle.finished = 'win';
       stopBattleTicker();
       state.stats.battlesWon += 1;
       state.gymWins[gym.id] = (state.gymWins[gym.id] || 0) + 1;
+      state.chestCharge = Math.min(3, (state.chestCharge || 0) + 1);
+      recordQuestProgress('win', 1);
+
       const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
       const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
       const firstTime = !state.badges.includes(gym.id);
-      const mult = (firstTime ? 1.0 : 0.6) * diff.rewardMult;
+      const hpRatio = battle.playerHp / battle.playerMaxHp;
+      let stars = 1;
+      if (hpRatio >= 0.55) stars = 2;
+      if (battle.mistakesInBattle === 0 || state.difficulty === 'maestro') stars = 3;
+      if (battle.mistakesInBattle === 0) state.stats.perfectWins = (state.stats.perfectWins || 0) + 1;
+      const prevStars = state.gymStars[gym.id] || 0;
+      state.gymStars[gym.id] = Math.max(prevStars, stars);
+      battle.earnedStars = stars;
+      battle.firstTimeWin = firstTime;
+
+      const mult = (firstTime ? 1.0 : 0.65) * diff.rewardMult;
       const w = Math.round(gym.rewardWisdom * mult);
       const d = Math.round(gym.rewardDong * mult * coinRelicMult);
       const e = Math.round(gym.rewardEssence * mult);
@@ -1057,17 +1888,19 @@
       state.essence += e;
       if (firstTime) state.badges.push(gym.id);
 
-      // Guaranteed Card Copy Drops from this Gym's pool (+ Scholar Seal relic bonus!)
       const dropPool = (gym.dropPool && gym.dropPool.length ? gym.dropPool : gym.allowedCards).filter((id) => CARDS_MAP[id]);
-      const dropCount = 2 + (state.relics.scholarSeal || 0);
+      const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0);
       const drops = [];
       for (let i = 0; i < dropCount; i++) {
-        const picked = dropPool[Math.floor(Math.random() * dropPool.length)];
-        drops.push(grantCardDrop(picked));
+        drops.push(grantCardDrop(dropPool[Math.floor(Math.random() * dropPool.length)]));
       }
       battle.drops = drops;
-      battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id] };
+      battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars };
       playSfx('victoryFanfare');
+      FX.confetti(64);
+      setTimeout(() => playSfx('starPop'), 220);
+      if (stars >= 2) setTimeout(() => playSfx('starPop'), 420);
+      if (stars >= 3) setTimeout(() => playSfx('starPop'), 620);
       persist();
       updateHud();
       return true;
@@ -1079,114 +1912,199 @@
     let coins = 0;
     cardIds.forEach((id) => {
       coins += getCardCoinYield(id);
+      if (id === state.favCardId) coins += 2;
     });
     if (battle.dragonTurns > 0) bonusMult *= 2.0;
+    if (battle.mode === 'endless') bonusMult *= (battle.endlessBlessings.goldMult || 1);
     const total = Math.round(coins * bonusMult);
     if (total > 0) {
       state.dong += total;
       updateHud();
+      FX.flyCoinsFrom(document.querySelector('.enemy-sprite-wrap'), Math.min(6, Math.max(2, Math.floor(total / 6))));
     }
     return total;
   }
 
   function chargeOverdrive(amount) {
-    if (battle.dragonTurns > 0) return false;
-    battle.overdrive = Math.min(100, battle.overdrive + amount);
+    if (battle.dragonTurns > 0 || battle.overdriveReady) return;
+    const odMult = battle.mode === 'endless' ? (battle.endlessBlessings.odMult || 1) : 1;
+    battle.overdrive = Math.min(100, battle.overdrive + Math.round(amount * odMult));
     if (battle.overdrive >= 100) {
-      battle.overdrive = 0;
-      battle.dragonTurns = 2;
-      playSfx('victoryFanfare');
-      toast('🐉 ¡MODO DRAGÓN! 2 turnos con ×1.8 daño y ×2 ₫!');
-      return true;
+      battle.overdriveReady = true;
+      playSfx('fusionReady');
+      toast('🐉 ¡Overdrive al 100 %! Pulsa ¡DESATAR! en tu barra.');
     }
-    return false;
+  }
+
+  function showFastRibbon(fb, isNewPhrase = false) {
+    if (!battle) return;
+    battle.comboRibbon = fb;
+    const slot = document.getElementById('battle-combo-ribbon');
+    if (slot) {
+      slot.innerHTML = `<div class="combo-ribbon" id="active-combo-ribbon" title="Toca para pasar ya">
+        <div class="combo-ribbon-main">
+          <div class="combo-ribbon-vi">✓ ${esc(fb.vi)}</div>
+          <div class="combo-ribbon-sub">Lit: ${esc(fb.literal)} · Hab: ${esc(fb.spoken)}</div>
+        </div>
+        <button type="button" class="combo-ribbon-btn" id="btn-ribbon-info" aria-label="Ver explicación">📖</button>
+      </div>`;
+      const rib = document.getElementById('active-combo-ribbon');
+      if (rib) {
+        rib.onclick = (e) => {
+          if (e.target.closest('#btn-ribbon-info')) {
+            e.stopPropagation();
+            if (battle.autoNextTimer) clearTimeout(battle.autoNextTimer);
+            openFeedbackModal(fb);
+            return;
+          }
+          clearComboRibbon();
+          battle.awaitingNext = false;
+          battle.turn += 1;
+          rollChallenge(false);
+          patchBattleUI();
+        };
+      }
+    }
+    scheduleNextTurnFast(isNewPhrase ? 1850 : 1280);
+  }
+
+  function openFeedbackModal(fb) {
+    openModal(`
+      <div class="modal-head">
+        <div>
+          <span class="chip ${fb.ok ? 'chip-jade' : 'chip-danger'}">${esc(fb.title)}</span>
+          <h2 class="modal-vi" style="font-size:22px;margin-top:4px">${esc(fb.vi)}</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+      </div>
+      <div class="meaning-box">
+        <div class="meaning-row"><strong>Literal:</strong> ${esc(fb.literal)}</div>
+        <div class="meaning-row"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
+        ${fb.phonetic ? `<div class="meaning-row"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
+      </div>
+      ${fb.audio ? `<div class="audio-row">
+        <button type="button" class="audio-btn" id="modal-fb-audio">▶ Normal</button>
+        <button type="button" class="audio-btn slow" id="modal-fb-slow">🐢 Lento</button>
+      </div>` : ''}
+    `);
+    document.getElementById('btn-close-modal').onclick = () => {
+      closeModal();
+      if (battle && battle.comboRibbon) scheduleNextTurnFast(900);
+    };
+    const mfa = document.getElementById('modal-fb-audio');
+    const mfs = document.getElementById('modal-fb-slow');
+    if (mfa) mfa.onclick = () => playNeuralAudio(fb.audio, 1.0, mfa, fb.vi);
+    if (mfs) mfs.onclick = () => playNeuralAudio(fb.audio, 0.72, mfs, fb.vi);
   }
 
   function submitBattleAttack() {
-    if (!battle || battle.finished || !battle.challenge) return;
+    if (!battle || battle.finished || !battle.challenge || battle.awaitingNext || battle.comboRibbon) return;
     if (battle.slots.length === 0) {
-      toast('Elige al menos una carta primero.');
+      const btn = document.getElementById('btn-attack');
+      if (btn) { btn.classList.remove('card-reject-shake'); void btn.offsetWidth; btn.classList.add('card-reject-shake'); }
+      haptic(18);
+      toast('Elige una carta primero.');
       return;
     }
 
     const gym = GYMS_MAP[battle.gymId];
     const ch = battle.challenge;
     const rates = computeRates();
-    const playedIds = battle.slots;
+    const playedIds = [...battle.slots];
+    const isParry = battle.enemyAtb >= 72 && battle.enemyAtb < 100;
     const isFast = battle.enemyAtb < 45;
-    const fastMult = isFast ? 1.3 : 1.0;
+    const fastMult = isParry ? 1.45 : isFast ? 1.3 : 1.0;
     const dragonMult = battle.dragonTurns > 0 ? 1.8 : 1.0;
     const chiliMult = battle.chiliActive ? 2.0 : 1.0;
     const amuletMult = 1 + (state.relics.dragonAmulet || 0) * 0.2;
+    const endFusMult = battle.mode === 'endless' ? (battle.endlessBlessings.fusionMult || 1) : 1;
+    const hasWeak = playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === gym.weakType);
+    const weakMult = hasWeak ? 1.25 : 1.0;
+    const favType = state.favCardId && CARDS_MAP[state.favCardId] ? CARDS_MAP[state.favCardId].type : null;
+    const favMult = favType && playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === favType) ? 1.15 : 1.0;
 
-    // Auto-discover any exact recipe assembled!
+    let isNewPhrase = false;
     const assembledRecipe = findExactRecipe(playedIds);
     if (assembledRecipe && !state.discoveredRecipes.includes(assembledRecipe.id)) {
       state.discoveredRecipes.push(assembledRecipe.id);
       state.wisdom += 35;
+      isNewPhrase = true;
       toast(`¡Nueva frase descubierta: ${assembledRecipe.vi}! (+35 ✦)`);
     }
 
     if (ch.kind === 'recipe') {
       const target = ch.recipe;
-      const exactMatch = playedIds.join('|') === target.cards.join('|');
-      if (exactMatch) {
+      if (playedIds.join('|') === target.cards.join('|')) {
         let baseSum = 0;
-        playedIds.forEach((id) => {
-          baseSum += getCardPower(id, true);
-        });
+        playedIds.forEach((id) => { baseSum += getCardPower(id, true); });
         const streakBonus = 1 + Math.min(0.6, battle.streak * 0.12);
-        const dmg = Math.round((baseSum * 0.45 + rates.atkBonus) * target.powerMult * streakBonus * amuletMult * fastMult * dragonMult * chiliMult);
-        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-        battle.bossCharge = Math.max(0, battle.bossCharge - 1);
-        battle.streak += 1;
-        battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-        state.stats.correctHits += 1;
-        battle.enemyHit = true;
+        const dmg = Math.round((baseSum * 0.45 + rates.atkBonus) * target.powerMult * streakBonus * amuletMult * endFusMult * weakMult * favMult * fastMult * dragonMult * chiliMult);
         battle.playerLunge = true;
-        battle.arenaShake = true;
-        battle.projDir = 'from-player';
-        const hitCoins = rewardHitCoins(playedIds, isFast ? 1.35 : 1.0);
-        if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-        const enteredDragon = chargeOverdrive(isFast ? 38 : 28);
-        battle.chiliActive = false;
-        battle.bossSpeech = '¡Ugh! ¡Qué buena frase!';
-        playSfx('combo');
+        battle.slots = [];
+        pauseAtbBrief(isParry ? 2400 : 1800);
+        playComboSfx(isParry ? 'parry' : 'hit', battle.streak);
         playNeuralAudio(target.audio, 1.0, null, target.vi);
-        const banner = enteredDragon ? '¡MODO DRAGÓN!' : chiliMult > 1 ? '¡CHILE ×2!' : gym.shield ? '¡ESCUDO ROTO!' : isFast ? '⚡ ¡VELOZ!' : `¡FUSIÓN ${target.powerMult}×!`;
-        triggerFx(`-${dmg}!`, '', 'fusion', banner, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+        haptic(isParry ? [25, 20, 40] : 22);
+        patchBattleUI();
 
-        battle.feedback = {
-          ok: true,
-          title: `¡FUSIÓN ${target.cards.length}×! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
-          vi: target.vi,
-          literal: target.literal,
-          spoken: target.spoken,
-          phonetic: target.phonetic,
-          audio: target.audio,
-          tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
-        };
-        if (!checkVictory(gym)) {
-          battle.awaitingNext = true;
-          persist();
-        }
-        render();
+        FX.launchProjectile(true, isParry ? '#6ef7e0' : '#ffcf4d', () => {
+          if (!battle || battle.finished) return;
+          battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+          battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+          battle.bossCharge = Math.max(0, battle.bossCharge - (isParry ? 2 : 1));
+          battle.streak += 1;
+          battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
+          if (battle.mode === 'endless' && battle.streak > (state.endless.bestCombo || 0)) state.endless.bestCombo = battle.streak;
+          if (battle.streak >= 4) recordQuestProgress('streak4', 1);
+          recordQuestProgress('fusion', 1);
+          if (isParry || isFast) {
+            recordQuestProgress('fast', 1);
+            if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.parryFlash = true; }
+            else state.stats.fastHits = (state.stats.fastHits || 0) + 1;
+          }
+          battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
+          state.stats.correctHits += 1;
+          battle.enemyHit = true;
+          battle.hitstopFlash = true;
+          battle.arenaShake = true;
+          if (gym.shield) { battle.shieldCracking = true; playSfx('shatter'); }
+          FX.burstArena(true, isParry ? ['#6ef7e0', '#fff', '#42e09c'] : ['#ffdf6b', '#42e09c', '#ff9900'], 24);
+          const hitCoins = rewardHitCoins(playedIds, isFast || isParry ? 1.35 : 1.0);
+          if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
+          chargeOverdrive(isParry ? 42 : isFast ? 38 : 28);
+          battle.chiliActive = false;
+          battle.bossSpeech = isParry ? '¡Me interrumpiste!' : '¡Ugh! ¡Qué buena frase!';
+          const banner = isParry ? '⚡ ¡PARRY ×1.45!' : chiliMult > 1 ? '¡CHILE ×2!' : gym.shield ? '¡ESCUDO ROTO!' : isFast ? '⚡ ¡VELOZ!' : `¡FUSIÓN ${target.powerMult}×!`;
+          triggerFx(`-${dmg}!`, '', 'fusion', banner, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+
+          const fb = {
+            ok: true,
+            title: `¡FUSIÓN ${target.cards.length}×! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
+            vi: target.vi, literal: target.literal, spoken: target.spoken,
+            phonetic: target.phonetic, audio: target.audio,
+            tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
+          };
+          battle.feedback = fb;
+          if (!checkVictory(gym)) {
+            if (state.fastFlow) {
+              patchBattleUI();
+              showFastRibbon(fb, isNewPhrase);
+            } else {
+              battle.awaitingNext = true;
+              persist();
+              patchBattleUI();
+            }
+          } else {
+            patchBattleUI();
+          }
+        }, 220);
       } else {
         const shieldHit = gym.shield && playedIds.length === 1;
-        applyEnemyCounter(
-          gym,
-          shieldHit ? 1.15 : 1.0,
-          shieldHit ? '🛡️ Escudo Gramatical: palabra suelta' : 'Combinación incorrecta',
-          {
-            vi: target.vi,
-            literal: target.literal,
-            spoken: target.spoken,
-            phonetic: target.phonetic,
-            audio: target.audio,
-            tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
-          }
-        );
+        applyEnemyCounter(gym, shieldHit ? 1.15 : 1.0, shieldHit ? '🛡️ Escudo Gramatical: palabra suelta' : 'Combinación incorrecta', {
+          vi: target.vi, literal: target.literal, spoken: target.spoken,
+          phonetic: target.phonetic, audio: target.audio,
+          tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
+        });
       }
       return;
     }
@@ -1196,127 +2114,167 @@
       if (playedIds.length === 1 && playedIds[0] === target.id) {
         const pwr = getCardPower(target.id, true);
         const streakBonus = 1 + Math.min(0.5, battle.streak * 0.1);
-        let dmg = Math.round((pwr + rates.atkBonus * 0.6) * streakBonus * fastMult * dragonMult * chiliMult);
-        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        let dmg = Math.round((pwr + rates.atkBonus * 0.6) * streakBonus * weakMult * favMult * fastMult * dragonMult * chiliMult);
         const brokeShield = gym.shield && chiliMult > 1;
-        if (gym.shield && !brokeShield) {
-          dmg = Math.max(8, Math.round(dmg * 0.3));
-          playSfx('shield');
-        } else {
-          playSfx('hit');
-        }
-        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-        battle.streak += 1;
-        battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-        state.stats.correctHits += 1;
-        battle.enemyHit = true;
         battle.playerLunge = true;
-        battle.arenaShake = !gym.shield || brokeShield;
-        battle.projDir = 'from-player';
-        const hitCoins = rewardHitCoins([target.id], isFast ? 1.35 : 1.0);
-        if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-        const enteredDragon = chargeOverdrive(isFast ? 28 : 20);
-        battle.chiliActive = false;
-        battle.bossSpeech = brokeShield ? '¡Mi Escudo…!' : isFast ? '¡Qué rapidez!' : null;
+        battle.slots = [];
+        pauseAtbBrief(isParry ? 2400 : 1600);
+        playComboSfx(isParry ? 'parry' : 'hit', battle.streak);
         playNeuralAudio(target.audio, 1.0, null, target.vi);
+        haptic(isParry ? [25, 20, 40] : 16);
+        patchBattleUI();
 
-        const banner = enteredDragon ? '¡MODO DRAGÓN!' : brokeShield ? '¡ESCUDO ROTO!' : gym.shield ? 'ESCUDO ACTIVO' : isFast ? '⚡ ¡VELOZ +30%!' : null;
-        triggerFx(gym.shield && !brokeShield ? `🛡️ -${dmg}` : `-${dmg}`, gym.shield && !brokeShield ? 'shield' : '', 'slash', banner, brokeShield || enteredDragon ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+        FX.launchProjectile(true, isParry ? '#6ef7e0' : hasWeak ? '#ffd24c' : '#42e09c', () => {
+          if (!battle || battle.finished) return;
+          battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+          if (gym.shield && !brokeShield) {
+            dmg = Math.max(8, Math.round(dmg * 0.3));
+            playSfx('shield');
+          } else if (brokeShield) {
+            battle.shieldCracking = true;
+            playSfx('shatter');
+          }
+          battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+          battle.streak += 1;
+          battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
+          if (battle.mode === 'endless' && battle.streak > (state.endless.bestCombo || 0)) state.endless.bestCombo = battle.streak;
+          if (battle.streak >= 4) recordQuestProgress('streak4', 1);
+          if (isParry || isFast) {
+            recordQuestProgress('fast', 1);
+            if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.bossCharge = Math.max(0, battle.bossCharge - 1); battle.parryFlash = true; }
+            else state.stats.fastHits = (state.stats.fastHits || 0) + 1;
+          }
+          battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
+          state.stats.correctHits += 1;
+          battle.enemyHit = true;
+          battle.hitstopFlash = !gym.shield || brokeShield;
+          battle.arenaShake = !gym.shield || brokeShield;
+          FX.burstArena(true, isParry ? ['#6ef7e0', '#fff'] : hasWeak ? ['#ffdf6b', '#fff5b8'] : ['#42e09c', '#fff6d9'], 16);
+          const hitCoins = rewardHitCoins([target.id], isFast || isParry ? 1.35 : 1.0);
+          if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
+          chargeOverdrive(isParry ? 32 : isFast ? 28 : 20);
+          battle.chiliActive = false;
+          battle.bossSpeech = isParry ? '¡Buen reflejo!' : brokeShield ? '¡Mi Escudo…!' : isFast ? '¡Qué rapidez!' : null;
 
-        battle.feedback = {
-          ok: true,
-          title: `¡Acierto! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
-          vi: target.vi,
-          literal: target.literal,
-          spoken: target.spoken,
-          phonetic: target.phonetic,
-          audio: target.audio,
-          tones: target.tones,
-        };
-        if (!checkVictory(gym)) {
-          battle.awaitingNext = true;
-          persist();
-        }
-        render();
+          const banner = isParry ? '⚡ ¡PARRY ×1.45!' : brokeShield ? '¡ESCUDO ROTO!' : gym.shield ? 'ESCUDO ACTIVO' : hasWeak ? '¡DÉBIL ×1.25!' : isFast ? '⚡ ¡VELOZ!' : null;
+          triggerFx(gym.shield && !brokeShield ? `🛡️ -${dmg}` : `-${dmg}`, gym.shield && !brokeShield ? 'shield' : '', 'slash', banner, brokeShield || isParry ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+
+          const fb = {
+            ok: true,
+            title: `¡Acierto! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
+            vi: target.vi, literal: target.literal, spoken: target.spoken,
+            phonetic: target.phonetic, audio: target.audio, tones: target.tones,
+          };
+          battle.feedback = fb;
+          if (!checkVictory(gym)) {
+            if (state.fastFlow) {
+              patchBattleUI();
+              showFastRibbon(fb, false);
+            } else {
+              battle.awaitingNext = true;
+              persist();
+              patchBattleUI();
+            }
+          } else {
+            patchBattleUI();
+          }
+        }, 210);
       } else {
         applyEnemyCounter(gym, 0.95, 'Carta equivocada', {
-          vi: target.vi,
-          literal: target.literal,
-          spoken: target.spoken,
-          phonetic: target.phonetic,
-          audio: target.audio,
-          tones: target.tones,
+          vi: target.vi, literal: target.literal, spoken: target.spoken,
+          phonetic: target.phonetic, audio: target.audio, tones: target.tones,
         });
       }
     }
   }
 
   function submitTrapChoice(idx) {
-    if (!battle || battle.finished || !battle.challenge || battle.challenge.kind !== 'trap') return;
+    if (!battle || battle.finished || !battle.challenge || battle.challenge.kind !== 'trap' || battle.awaitingNext || battle.comboRibbon) return;
     const gym = GYMS_MAP[battle.gymId];
     const ch = battle.challenge;
     const chosen = ch.trap.options[idx];
     const answer = ch.answer;
     if (idx === ch.answerIdx) {
+      const isParry = battle.enemyAtb >= 72 && battle.enemyAtb < 100;
       const isFast = battle.enemyAtb < 45;
       const dragonMult = battle.dragonTurns > 0 ? 1.8 : 1.0;
       const chiliMult = battle.chiliActive ? 2.0 : 1.0;
-      const dmg = Math.round((52 + gym.order * 16 + battle.streak * 10) * (isFast ? 1.25 : 1.0) * dragonMult * chiliMult);
-      battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-      battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-      battle.bossCharge = Math.max(0, battle.bossCharge - 1);
-      battle.streak += 1;
-      battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-      state.stats.correctHits += 1;
-      battle.enemyHit = true;
+      const dmg = Math.round((52 + gym.order * 16 + battle.streak * 10) * (isParry ? 1.45 : isFast ? 1.25 : 1.0) * dragonMult * chiliMult);
       battle.playerLunge = true;
-      battle.arenaShake = true;
-      battle.projDir = 'from-player';
-      const coinBonus = Math.round((10 + gym.order * 5) * (1 + (state.relics.luckyCoin || 0) * 0.25) * (battle.dragonTurns > 0 ? 2 : 1));
-      state.dong += coinBonus;
-      updateHud();
-      if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-      chargeOverdrive(30);
-      battle.chiliActive = false;
-      battle.bossSpeech = '¡Buen oído…!';
-      playSfx('combo');
+      pauseAtbBrief(2200);
+      playComboSfx(isParry ? 'parry' : 'hit', battle.streak + 1);
       playNeuralAudio(answer.audio, 1.0, null, answer.vi);
-      triggerFx(`-${dmg}!`, '', 'fusion', '¡CRÍTICO TONAL!', 'fusion', `+${coinBonus} ₫`);
+      haptic([20, 20, 35]);
 
-      battle.feedback = {
-        ok: true,
-        title: `¡Oído tonal perfecto! (-${dmg} HP · +${coinBonus} ₫)`,
-        vi: `${answer.vi} (${DATA.TONES[answer.tone].name})`,
-        literal: answer.literal,
-        spoken: `Tono ${DATA.TONES[answer.tone].label.toLowerCase()}.`,
-        phonetic: `${answer.vi} → ${DATA.TONES[answer.tone].desc}`,
-        audio: answer.audio,
-        tones: [answer.tone],
-      };
-      if (!checkVictory(gym)) {
-        battle.awaitingNext = true;
-        persist();
-      }
-      render();
+      FX.launchProjectile(true, '#6ef7e0', () => {
+        if (!battle || battle.finished) return;
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.bossCharge = Math.max(0, battle.bossCharge - (isParry ? 2 : 1));
+        battle.streak += 1;
+        battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
+        state.stats.trapsHit = (state.stats.trapsHit || 0) + 1;
+        recordQuestProgress('trap', 1);
+        if (isParry || isFast) {
+          recordQuestProgress('fast', 1);
+          if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.parryFlash = true; }
+        }
+        battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
+        state.stats.correctHits += 1;
+        battle.enemyHit = true;
+        battle.hitstopFlash = true;
+        battle.arenaShake = true;
+        FX.burstArena(true, ['#6ef7e0', '#ffdf6b', '#fff'], 22);
+        const coinBonus = Math.round((10 + gym.order * 5) * (1 + (state.relics.luckyCoin || 0) * 0.25) * (battle.dragonTurns > 0 ? 2 : 1));
+        state.dong += coinBonus;
+        updateHud();
+        FX.flyCoinsFrom(document.querySelector('.enemy-sprite-wrap'), 4);
+        if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
+        chargeOverdrive(isParry ? 38 : 30);
+        battle.chiliActive = false;
+        battle.bossSpeech = '¡Buen oído…!';
+        triggerFx(`-${dmg}!`, '', 'fusion', isParry ? '⚡ ¡PARRY TONAL!' : '¡CRÍTICO TONAL!', 'fusion', `+${coinBonus} ₫`);
+
+        const fb = {
+          ok: true,
+          title: `¡Oído tonal perfecto! (-${dmg} HP · +${coinBonus} ₫)`,
+          vi: `${answer.vi} (${DATA.TONES[answer.tone].name})`,
+          literal: answer.literal,
+          spoken: `Tono ${DATA.TONES[answer.tone].label.toLowerCase()}.`,
+          phonetic: `${answer.vi} → ${DATA.TONES[answer.tone].desc}`,
+          audio: answer.audio, tones: [answer.tone],
+          trapOptions: ch.trap.options, answerIdx: ch.answerIdx,
+        };
+        battle.feedback = fb;
+        if (!checkVictory(gym)) {
+          if (state.fastFlow) {
+            patchBattleUI();
+            showFastRibbon(fb, false);
+          } else {
+            battle.awaitingNext = true;
+            persist();
+            patchBattleUI();
+          }
+        } else {
+          patchBattleUI();
+        }
+      }, 210);
     } else {
       applyEnemyCounter(gym, 1.15, `¡Caíste en la trampa! Dijiste «${chosen.vi}»`, {
         vi: `Era: ${answer.vi} (${DATA.TONES[answer.tone].name})`,
         literal: `${answer.literal} (no «${chosen.literal}»)`,
         spoken: DATA.TONES[answer.tone].label,
         phonetic: DATA.TONES[answer.tone].desc,
-        audio: answer.audio,
-        tones: [answer.tone],
+        audio: answer.audio, tones: [answer.tone],
+        trapOptions: ch.trap.options, answerIdx: ch.answerIdx,
       });
     }
   }
 
   function useBattleItem(itemId) {
-    if (!battle || battle.finished || battle.awaitingNext) return;
+    if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing) return;
     const qty = state.items[itemId] || 0;
-    if (qty <= 0) {
-      toast('Compra más en la pestaña Tienda.');
-      return;
-    }
+    if (qty <= 0) { toast('Compra más en la pestaña Tienda.'); return; }
     if (itemId === 'coffee') {
       if (battle.playerHp >= battle.playerMaxHp) { toast('Tu HP ya está al máximo.'); return; }
       state.items.coffee -= 1;
@@ -1324,6 +2282,7 @@
       battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
       pauseAtbBrief(3000);
       playSfx('coin');
+      FX.burstArena(false, ['#42e09c', '#b7ffd3', '#fff'], 16);
       triggerFx(`+${heal} HP`, 'heal', null, '¡CAFÉ CURATIVO!', 'fusion');
       toast(`☕ +${heal} HP y rival frenado 3 s`);
     } else if (itemId === 'freeze') {
@@ -1331,6 +2290,7 @@
       battle.freezeUntil = Date.now() + 10000;
       battle.bossSpeech = '¡Qué frío…!';
       playSfx('shield');
+      FX.burstArena(true, ['#7ce7ff', '#d4f6ff', '#fff'], 20);
       triggerFx('❄', 'shield', null, '¡RIVAL CONGELADO 10s!', '');
       toast('🧊 Barra de ataque congelada 10 s.');
     } else if (itemId === 'chili') {
@@ -1338,20 +2298,42 @@
       state.items.chili -= 1;
       battle.chiliActive = true;
       playSfx('fusionReady');
+      FX.burstArena(false, ['#ff7a18', '#ff3b30', '#ffe066'], 16);
       toast('🔥 Próximo golpe ×2 daño y rompe Escudo.');
     } else if (itemId === 'lantern') {
       state.items.lantern -= 1;
       battle.hintRevealed = true;
-      if (battle.challenge.kind === 'recipe') {
-        battle.lanternTargetId = battle.challenge.recipe.cards[0];
-      } else if (battle.challenge.kind === 'word') {
-        battle.lanternTargetId = battle.challenge.card.id;
-      }
+      if (battle.challenge.kind === 'recipe') battle.lanternTargetId = battle.challenge.recipe.cards[0];
+      else if (battle.challenge.kind === 'word') battle.lanternTargetId = battle.challenge.card.id;
       playSfx('fusionReady');
       toast('🏮 Pistas reveladas y 1.ª carta señalada.');
     }
+    haptic(15);
     persist();
-    render();
+    patchBattleUI();
+  }
+
+  function flyCardGhost(srcBtn, slotIdx) {
+    if (!srcBtn || !srcBtn.getBoundingClientRect) return;
+    const traySlots = document.querySelectorAll('#battle-tray-slot .tray-slot');
+    const dst = traySlots[slotIdx] || document.querySelector('#battle-tray-slot');
+    if (!dst || !dst.getBoundingClientRect) return;
+    const r0 = srcBtn.getBoundingClientRect();
+    const r1 = dst.getBoundingClientRect();
+    const g = document.createElement('div');
+    g.className = 'flying-card-ghost';
+    const vi = srcBtn.querySelector('.vc-vi');
+    g.textContent = vi ? vi.textContent : '';
+    g.style.left = `${r0.left}px`;
+    g.style.top = `${r0.top}px`;
+    g.style.width = `${r0.width}px`;
+    g.style.height = `${Math.min(54, r0.height)}px`;
+    document.body.appendChild(g);
+    requestAnimationFrame(() => {
+      g.style.transform = `translate(${r1.left - r0.left}px, ${r1.top - r0.top}px) scale(0.75)`;
+      g.style.opacity = '0.25';
+    });
+    setTimeout(() => g.remove(), 200);
   }
 
   // ---------------- VIEW RENDERERS ----------------
@@ -1362,8 +2344,13 @@
     const main = document.getElementById('main-view');
     if (currentTab === 'battle') {
       if (battle) {
-        renderBattleArena(main);
+        if (!battleMounted || !document.getElementById('arena-fx-canvas')) {
+          mountBattleShell(main);
+        }
+        patchBattleUI();
       } else {
+        FX.detachArena();
+        battleMounted = false;
         renderGymMap(main);
       }
     } else if (currentTab === 'deck') {
@@ -1375,49 +2362,28 @@
     } else if (currentTab === 'packs') {
       renderPacksView(main);
     }
-    // Reset transient hit/lunge/shake flags after render & smoothly animate trailing HP bars
-    if (battle) {
-      const targetEPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-      const targetPPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-      battle.enemyHit = false;
-      battle.playerHit = false;
-      battle.arenaShake = false;
-      battle.playerLunge = false;
-      battle.enemyLunge = false;
-      if (battle.prevEnemyPct !== targetEPct || battle.prevPlayerPct !== targetPPct) {
-        requestAnimationFrame(() => {
-          const et = document.getElementById('enemy-hp-trail');
-          const pt = document.getElementById('player-hp-trail');
-          if (et) et.style.width = `${targetEPct}%`;
-          if (pt) pt.style.width = `${targetPPct}%`;
-        });
-        battle.prevEnemyPct = targetEPct;
-        battle.prevPlayerPct = targetPPct;
-      }
-    }
   }
 
-  // Coordinates (% of illustrated vertical Vietnam map) from South (Mekong/Saigon) up to Hanoi/Temple
   const MAP_COORDS = {
-    lan: { x: 26, y: 24 },   // Hanoi pagoda hills (north-west)
-    minh: { x: 40, y: 84 },  // Saigon southern market delta
-    mai: { x: 72, y: 67 },   // Hoi An glowing river town
-    hung: { x: 76, y: 36 },  // Ha Long emerald bay
-    linh: { x: 26, y: 50 },  // Hue crimson imperial citadel
-    bao: { x: 66, y: 13 },   // Temple of Literature / Final Master (peak)
+    lan: { x: 26, y: 22 },
+    minh: { x: 40, y: 80 },
+    mai: { x: 72, y: 63 },
+    hung: { x: 76, y: 34 },
+    linh: { x: 26, y: 48 },
+    bao: { x: 66, y: 12 },
   };
 
   function getDefaultSelectedGymId() {
     if (selectedGymId && GYMS_MAP[selectedGymId]) return selectedGymId;
     for (let i = 0; i < DATA.GYMS.length; i++) {
       const g = DATA.GYMS[i];
-      const gate = getGymGateStatus(g, i);
-      if (gate.unlocked && !state.badges.includes(g.id)) return g.id;
+      if (getGymGateStatus(g, i).unlocked && !state.badges.includes(g.id)) return g.id;
     }
     return DATA.GYMS[DATA.GYMS.length - 1].id;
   }
 
   function renderGymMap(main) {
+    ensureDailyState();
     const ownedCount = Object.keys(state.cards).length;
     selectedGymId = getDefaultSelectedGymId();
     const selIdx = DATA.GYMS.findIndex((g) => g.id === selectedGymId);
@@ -1426,12 +2392,32 @@
     const selGate = getGymGateStatus(selGym, selIdx);
     const selUnlocked = selGate.unlocked;
     const selWins = state.gymWins[selGym.id] || 0;
+    const selStars = state.gymStars[selGym.id] || 0;
+    const totalStars = getTotalGymStars();
+    const claimableCount = countClaimableBadges();
+    const weakInfo = DATA.TYPES[selGym.weakType];
+
+    // Active trainer pin sits on the first unlocked non-cleared gym
+    let targetGymId = DATA.GYMS[DATA.GYMS.length - 1].id;
+    for (let i = 0; i < DATA.GYMS.length; i++) {
+      if (getGymGateStatus(DATA.GYMS[i], i).unlocked && !state.badges.includes(DATA.GYMS[i].id)) {
+        targetGymId = DATA.GYMS[i].id;
+        break;
+      }
+    }
 
     const routeOrder = ['lan', 'minh', 'mai', 'hung', 'linh', 'bao'];
-    const pathPts = routeOrder.map((id) => MAP_COORDS[id]);
-    const pathD = pathPts
-      .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`)
-      .join(' ');
+    const segmentsHtml = routeOrder.slice(0, -1).map((id, i) => {
+      const p1 = MAP_COORDS[id];
+      const p2 = MAP_COORDS[routeOrder[i + 1]];
+      const mx = (p1.x + p2.x) / 2 + (i % 2 === 0 ? 7 : -7);
+      const my = (p1.y + p2.y) / 2;
+      const d = `M ${p1.x} ${p1.y} Q ${mx} ${my} ${p2.x} ${p2.y}`;
+      const fromDone = state.badges.includes(id);
+      const toUnlocked = getGymGateStatus(GYMS_MAP[routeOrder[i + 1]], i + 1).unlocked;
+      const cls = fromDone && state.badges.includes(routeOrder[i + 1]) ? 'trail-done' : fromDone || toUnlocked ? 'trail-next' : 'trail-locked';
+      return `<path d="${d}" fill="none" stroke="rgba(11,44,34,0.5)" stroke-width="2.6" stroke-linecap="round"/><path d="${d}" fill="none" class="${cls}"/>`;
+    }).join('');
 
     main.innerHTML = `<div class="map-screen">
       <div class="map-top-badges">
@@ -1441,7 +2427,8 @@
             return `<span class="map-mini-badge ${earned ? 'earned' : ''}" style="${earned ? `background:${g.color}` : ''}" title="${esc(g.badge)}">${earned ? g.badgeIco : '·'}</span>`;
           }).join('')}
         </div>
-        <span class="map-stats-pill">${ownedCount}/36 cartas · ${state.discoveredRecipes.length}/24 frases</span>
+        <span class="map-streak-pill" title="Racha diaria">🔥 D${state.dailyStreak.count || 1}</span>
+        <span class="map-stats-pill">★${totalStars}/18 · ${ownedCount}/36</span>
       </div>
 
       <div class="region-map" aria-label="Mapa de aventura de Vietnam">
@@ -1449,8 +2436,7 @@
         <div class="region-map-vignette"></div>
 
         <svg class="map-trail-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          <path d="${pathD}" fill="none" stroke="rgba(11,44,34,0.55)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          <path d="${pathD}" fill="none" stroke="#f4d37c" stroke-width="1.1" stroke-dasharray="2.4 2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          ${segmentsHtml}
         </svg>
 
         ${DATA.GYMS.map((g, idx) => {
@@ -1458,16 +2444,24 @@
           const cleared = state.badges.includes(g.id);
           const gate = getGymGateStatus(g, idx);
           const unlocked = gate.unlocked;
-          const isTarget = unlocked && !cleared;
+          const isTarget = g.id === targetGymId;
           const isSel = g.id === selectedGymId;
-          return `<button type="button" class="map-node ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''} ${isTarget ? 'active-target' : ''} ${isSel ? 'selected' : ''}" style="left:${coord.x}%;top:${coord.y}%" data-select-gym="${esc(g.id)}" aria-label="${esc(g.name)} en ${esc(g.city)}">
+          const st = state.gymStars[g.id] || 0;
+          return `<button type="button" class="map-node ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''} ${isTarget && !cleared ? 'active-target' : ''} ${isSel ? 'selected' : ''}" style="left:${coord.x}%;top:${coord.y}%" data-select-gym="${esc(g.id)}" aria-label="${esc(g.name)} en ${esc(g.city)}">
+            ${isTarget ? `<div class="map-player-token"><img src="assets/images/player_trainer.webp" alt="" /></div>` : ''}
             <div class="map-node-ring">
               <img class="map-node-img" src="${esc(g.portrait)}" alt="${esc(g.name)}" />
               <span class="map-node-star">${cleared ? '✓' : unlocked ? g.order : '🔒'}</span>
             </div>
-            <span class="map-node-label">${esc(g.city)}</span>
+            <span class="map-node-label">${g.order}. ${esc(g.city)}</span>
+            ${cleared ? `<span class="map-node-stars">${'★'.repeat(st)}${'☆'.repeat(Math.max(0, 3 - st))}</span>` : ''}
           </button>`;
         }).join('')}
+
+        <button type="button" class="map-fab map-fab-left" id="btn-open-endless" title="Torneo del Dragón: oleadas infinitas">🐉 Torneo${state.endless.bestWave ? ` (O.${state.endless.bestWave})` : ''}</button>
+        <button type="button" class="map-fab map-fab-right" id="btn-open-missions" title="Misiones diarias, logros e hitos">
+          📋 Misiones${claimableCount > 0 ? '<span class="badge-dot"></span>' : ''}
+        </button>
       </div>
 
       <section class="boss-drawer" aria-label="Líder seleccionado">
@@ -1475,9 +2469,9 @@
         <div class="boss-drawer-info">
           <div class="boss-drawer-head">
             <h2 class="boss-drawer-name">${selGym.order}. ${esc(selGym.name)}</h2>
-            <span class="chip ${selCleared ? 'chip-jade' : selUnlocked ? 'chip-gold' : ''}">${selCleared ? `✓ ${selWins} vict.` : selUnlocked ? `HP ${selGym.hp}` : '🔒 Maestría'}</span>
+            <span class="chip ${selCleared ? 'chip-jade' : selUnlocked ? 'chip-gold' : ''}">${selCleared ? `${'★'.repeat(selStars)} · ${selWins}v` : selUnlocked ? `HP ${selGym.hp}` : '🔒 Maestría'}</span>
           </div>
-          <div class="boss-drawer-sub">${esc(selGym.title)} · ${esc(selGym.city)} · ATB ${selGym.atbSec}s</div>
+          <div class="boss-drawer-sub">${esc(selGym.city)} · ATB ${selGym.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
           ${!selUnlocked && selGate.checks.length ? `
             <div class="gate-list">
               ${selGate.checks.map((c) => `<span class="gate-pill ${c.ok ? 'ok' : ''}">${esc(c.text)}</span>`).join('')}
@@ -1493,7 +2487,7 @@
           <div class="boss-drawer-cta">
             <span class="gym-rewards">+${selGym.rewardWisdom}✦ +${selGym.rewardDong}₫ · +${2 + (state.relics.scholarSeal || 0)} cop.</span>
             <button type="button" class="btn ${selUnlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-map-fight" ${selUnlocked ? '' : 'disabled'}>
-              ${selCleared ? '↻ Repasar (+copias)' : selUnlocked ? '⚔ ¡Desafiar!' : 'Bloqueado'}
+              ${selCleared ? '↻ Repasar' : selUnlocked ? '⚔ ¡Desafiar!' : 'Bloqueado'}
             </button>
           </div>
         </div>
@@ -1509,9 +2503,13 @@
     });
 
     const fightBtn = document.getElementById('btn-map-fight');
-    if (fightBtn && selUnlocked) {
-      fightBtn.onclick = () => startBattle(selGym.id);
-    }
+    if (fightBtn && selUnlocked) fightBtn.onclick = () => startBattle(selGym.id, 'gym');
+
+    const endBtn = document.getElementById('btn-open-endless');
+    if (endBtn) endBtn.onclick = startEndlessBattle;
+
+    const misBtn = document.getElementById('btn-open-missions');
+    if (misBtn) misBtn.onclick = () => openMissionsModal('quests');
   }
 
   function renderVfxSvg(vfxType) {
@@ -1537,26 +2535,245 @@
     return '';
   }
 
-  function renderBattleArena(main) {
+  function mountBattleShell(main) {
     const gym = GYMS_MAP[battle.gymId];
-    const ePct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-    const pPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-    const eTrailPct = Math.max(ePct, battle.prevEnemyPct != null ? battle.prevEnemyPct : ePct);
-    const pTrailPct = Math.max(pPct, battle.prevPlayerPct != null ? battle.prevPlayerPct : pPct);
+    main.innerHTML = `<div class="view-pad battle-pad">
+      <div class="battle-pinned">
+        <div class="battle-topbar">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Mapa</button>
+          <span class="chip chip-jade" id="battle-city-chip">${battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : esc(gym.city)}</span>
+          <div style="display:flex;align-items:center;gap:3px">
+            <button type="button" class="battle-flow-pill ${state.fastFlow ? 'fast' : ''}" id="btn-flow-toggle" title="Cambiar entre ritmo rápido y modo estudio">${state.fastFlow ? '⚡' : '📖'}</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:3px 6px" title="Efectos de sonido">${state.sfxMuted ? '🔇' : '🔊'}</button>
+            <button type="button" class="btn btn-soft btn-sm hidden" id="btn-last-fb" title="Explicación del último turno" style="padding:3px 6px">📖</button>
+            <span class="chip" id="battle-streak-chip">Racha 0</span>
+          </div>
+        </div>
+
+        <div class="arena-box arena-theme-${gym.theme || 'hanoi'}" id="arena-box">
+          <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
+          <div class="arena-shade"></div>
+          <canvas id="arena-fx-canvas" aria-hidden="true"></canvas>
+
+          <div class="battle-pad-enemy" aria-hidden="true"></div>
+          <div class="battle-pad-player" aria-hidden="true"></div>
+
+          <div class="fighter-hud enemy-hud">
+            <div class="fh-row">
+              <span class="fh-name" id="enemy-name">${esc(gym.name)}</span>
+              <span class="fh-hp-txt" id="enemy-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
+            </div>
+            <div class="hp-track">
+              <div class="hp-trail" id="enemy-hp-trail" style="width:100%"></div>
+              <div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div>
+            </div>
+            <div class="atb-wrap" title="Tiempo para el contraataque del profesor">
+              <span class="atb-lbl" id="enemy-atb-lbl">ATB</span>
+              <div class="atb-track">
+                <div class="atb-fill" id="enemy-atb-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="fh-status" id="enemy-status"></div>
+          </div>
+
+          <div class="enemy-sprite-wrap" id="enemy-sprite">
+            <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
+            <div class="shield-hex-overlay hidden" id="enemy-shield-hex"></div>
+            <span class="boss-sweat hidden" id="enemy-sweat">💧</span>
+          </div>
+
+          <div class="player-sprite-wrap" id="player-sprite">
+            <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
+          </div>
+
+          <div class="fighter-hud player-hud">
+            <div class="fh-row">
+              <span class="fh-name">Tú</span>
+              <span class="fh-hp-txt" id="player-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
+            </div>
+            <div class="hp-track">
+              <div class="hp-trail" id="player-hp-trail" style="width:100%"></div>
+              <div class="hp-fill" id="player-hp-fill" style="width:100%"></div>
+            </div>
+            <div class="atb-wrap" id="player-od-wrap" title="Overdrive Dragón: ×1.8 daño y ×2 ₫">
+              <span class="atb-lbl" id="player-od-lbl">🐉</span>
+              <div class="od-track" id="player-od-track">
+                <div class="od-fill" id="player-od-fill" style="width:0%"></div>
+              </div>
+            </div>
+            <div class="fh-status" id="player-status"></div>
+          </div>
+
+          <div id="battle-fx-overlay"></div>
+          <div id="battle-combo-ribbon"></div>
+        </div>
+
+        <div id="battle-prompt-slot"></div>
+        <div id="battle-tray-slot"></div>
+      </div>
+
+      <div class="battle-hand-scroll" id="battle-hand-slot"></div>
+    </div>`;
+
+    battleMounted = true;
+    FX.attachArena(document.getElementById('arena-fx-canvas'), gym.theme || 'hanoi');
+
+    document.getElementById('btn-leave-battle').onclick = () => {
+      stopBattleTicker();
+      FX.detachArena();
+      battleMounted = false;
+      battle = null;
+      render();
+    };
+    document.getElementById('btn-flow-toggle').onclick = () => {
+      state.fastFlow = !state.fastFlow;
+      persist();
+      const btn = document.getElementById('btn-flow-toggle');
+      if (btn) { btn.textContent = state.fastFlow ? '⚡' : '📖'; btn.classList.toggle('fast', state.fastFlow); }
+      toast(state.fastFlow ? '⚡ Modo Rápido: avanza solo tras acertar.' : '📖 Modo Estudio: pausa tras cada turno.');
+    };
+    document.getElementById('btn-battle-sfx').onclick = () => {
+      state.sfxMuted = !state.sfxMuted;
+      persist();
+      updateHud();
+      document.getElementById('btn-battle-sfx').textContent = state.sfxMuted ? '🔇' : '🔊';
+      toast(state.sfxMuted ? 'Efectos RPG silenciados (la voz sigue activa).' : 'Efectos RPG activados.');
+    };
+    document.getElementById('btn-last-fb').onclick = () => {
+      if (battle && battle.feedback) openFeedbackModal(battle.feedback);
+    };
+  }
+
+  function patchBattleUI() {
+    if (!battle || !battleMounted) return;
+    const gym = GYMS_MAP[battle.gymId];
+    const ePct = Math.max(0, Math.min(100, Math.round((battle.enemyHp / battle.enemyMaxHp) * 100)));
+    const pPct = Math.max(0, Math.min(100, Math.round((battle.playerHp / battle.playerMaxHp) * 100)));
     const ch = battle.challenge;
     const hideHints = gym.hideHints && !battle.hintRevealed;
     const isFrozen = Date.now() < (battle.freezeUntil || 0);
-    const isDanger = !battle.finished && !battle.awaitingNext && battle.enemyAtb >= 72;
+    const isDanger = !battle.finished && !battle.awaitingNext && !battle.choosingBlessing && battle.enemyAtb >= 72;
     const isDragon = battle.dragonTurns > 0;
 
-    const eHpCls = ePct < 28 ? 'low' : ePct < 58 ? 'mid' : '';
-    const pHpCls = pPct < 28 ? 'low' : pPct < 58 ? 'mid' : '';
+    // Topbar
+    const cityChip = document.getElementById('battle-city-chip');
+    if (cityChip) cityChip.textContent = battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : gym.city;
+    const streakChip = document.getElementById('battle-streak-chip');
+    if (streakChip) {
+      streakChip.textContent = `Racha ${battle.streak}`;
+      streakChip.className = `chip ${battle.streak >= 2 ? 'chip-gold' : ''}`;
+    }
+    const lastFbBtn = document.getElementById('btn-last-fb');
+    if (lastFbBtn) lastFbBtn.classList.toggle('hidden', !(battle.feedback && !battle.awaitingNext && !battle.finished));
 
-    let pinnedPromptHtml = '';
-    let pinnedTrayHtml = '';
-    let scrollAreaHtml = '';
-    let promptAudio = '';
-    let promptFallback = '';
+    // Arena box classes (without destroying it!)
+    const arena = document.getElementById('arena-box');
+    if (arena) {
+      arena.classList.toggle('anim-arena-shake', !!battle.arenaShake);
+      arena.classList.toggle('arena-dragon', isDragon);
+      arena.classList.toggle('arena-frozen', isFrozen);
+      arena.classList.toggle('arena-danger', isDanger);
+      arena.classList.toggle('hitstop-flash', !!battle.hitstopFlash);
+      arena.classList.toggle('parry-flash', !!battle.parryFlash);
+    }
+
+    // Sprites & overlays
+    const eSpr = document.getElementById('enemy-sprite');
+    if (eSpr) {
+      eSpr.classList.toggle('anim-hit', !!battle.enemyHit);
+      eSpr.classList.toggle('anim-lunge-e', !!battle.enemyLunge);
+      eSpr.classList.toggle('phase2-glow', !!battle.phase2Active);
+    }
+    const pSpr = document.getElementById('player-sprite');
+    if (pSpr) {
+      pSpr.classList.toggle('anim-hit', !!battle.playerHit);
+      pSpr.classList.toggle('anim-lunge-p', !!battle.playerLunge);
+    }
+    const hex = document.getElementById('enemy-shield-hex');
+    if (hex) {
+      hex.classList.toggle('hidden', !gym.shield && !battle.shieldCracking);
+      hex.classList.toggle('shield-crack', !!battle.shieldCracking);
+    }
+    const sweat = document.getElementById('enemy-sweat');
+    if (sweat) sweat.classList.toggle('hidden', ePct >= 28 || battle.enemyHp <= 0);
+
+    // Numeric HP & Trails
+    const eName = document.getElementById('enemy-name');
+    if (eName) eName.textContent = gym.name;
+    const eHpTxt = document.getElementById('enemy-hp-txt');
+    if (eHpTxt) eHpTxt.textContent = `${battle.enemyHp}/${battle.enemyMaxHp}`;
+    const eFill = document.getElementById('enemy-hp-fill');
+    if (eFill) {
+      eFill.style.width = `${ePct}%`;
+      eFill.className = `hp-fill ${ePct < 28 ? 'low' : ePct < 58 ? 'mid' : ''}`;
+    }
+    const eTrail = document.getElementById('enemy-hp-trail');
+    if (eTrail) eTrail.style.width = `${Math.max(ePct, battle.prevEnemyPct || ePct)}%`;
+
+    const pHpTxt = document.getElementById('player-hp-txt');
+    if (pHpTxt) pHpTxt.textContent = `${battle.playerHp}/${battle.playerMaxHp}`;
+    const pFill = document.getElementById('player-hp-fill');
+    if (pFill) {
+      pFill.style.width = `${pPct}%`;
+      pFill.className = `hp-fill ${pPct < 28 ? 'low' : pPct < 58 ? 'mid' : ''}`;
+    }
+    const pTrail = document.getElementById('player-hp-trail');
+    if (pTrail) pTrail.style.width = `${Math.max(pPct, battle.prevPlayerPct || pPct)}%`;
+
+    const atbLbl = document.getElementById('enemy-atb-lbl');
+    if (atbLbl) atbLbl.textContent = isFrozen ? '❄' : isDanger ? '!' : 'ATB';
+    const atbFill = document.getElementById('enemy-atb-fill');
+    if (atbFill) {
+      atbFill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
+      atbFill.className = `atb-fill ${isFrozen ? 'frozen' : battle.enemyAtb >= 70 ? 'hot' : ''}`;
+    }
+
+    // Enemy Status + Intent Pill
+    const eStatus = document.getElementById('enemy-status');
+    if (eStatus) {
+      const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
+      const intentCls = battle.bossCharge >= 2 ? 'intent-pill special' : 'intent-pill';
+      const intentTxt = battle.bossCharge >= 2 ? '💥 ESP' : (ch && ch.kind === 'trap' ? '⚡ TONO' : '⚔ ATQ');
+      eStatus.innerHTML = `${gym.shield ? `<span class="fh-tag shield">🛡</span>` : ''}${battle.phase2Active ? `<span class="fh-tag phase2">F2</span>` : ''}<span class="fh-tag ${intentCls}">${intentTxt}</span><span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
+    }
+
+    // Player Overdrive bar OR clickable ¡DESATAR! button
+    const odWrap = document.getElementById('player-od-wrap');
+    if (odWrap) {
+      if (battle.overdriveReady && !battle.finished) {
+        odWrap.innerHTML = `<button type="button" class="od-btn-ready" id="btn-unleash-dragon">🐉 ¡DESATAR DRAGÓN!</button>`;
+        const ub = document.getElementById('btn-unleash-dragon');
+        if (ub) ub.onclick = unleashDragonOverdrive;
+      } else {
+        odWrap.innerHTML = `<span class="atb-lbl">${isDragon ? `🐉${battle.dragonTurns}T` : '🐉'}</span><div class="od-track"><div class="od-fill ${isDragon ? 'active' : ''}" style="width:${isDragon ? 100 : battle.overdrive}%"></div></div>`;
+      }
+    }
+
+    const pStatus = document.getElementById('player-status');
+    if (pStatus) {
+      pStatus.innerHTML = `<span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>${isDragon ? `<span class="fh-tag streak">🐉 ×1.8</span>` : battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}`;
+    }
+
+    // Transient FX overlay (keeps arena untouched)
+    const fxOv = document.getElementById('battle-fx-overlay');
+    if (fxOv) {
+      fxOv.innerHTML = `${battle.bossSpeech ? `<div class="boss-speech">${esc(battle.bossSpeech)}</div>` : ''}${renderVfxSvg(battle.vfxType)}${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}`;
+    }
+
+    // Clear one-shot animation flags after patching
+    battle.enemyHit = false;
+    battle.playerHit = false;
+    battle.arenaShake = false;
+    battle.hitstopFlash = false;
+    battle.parryFlash = false;
+    battle.playerLunge = false;
+    battle.enemyLunge = false;
+    battle.shieldCracking = false;
+
+    const promptSlot = document.getElementById('battle-prompt-slot');
+    const traySlot = document.getElementById('battle-tray-slot');
+    const handSlot = document.getElementById('battle-hand-slot');
+    if (!promptSlot || !traySlot || !handSlot) return;
 
     const itemBeltHtml = `<div class="item-belt" aria-label="Potenciadores de combate">
       ${DATA.CONSUMABLES.map((it) => {
@@ -1568,399 +2785,537 @@
       }).join('')}
     </div>`;
 
+    if (battle.choosingBlessing) {
+      promptSlot.innerHTML = '';
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = `<div class="feedback-card ok" style="text-align:center;padding:14px">
+        <h3 style="margin:2px 0 4px;font-family:var(--font-display);font-size:18px;color:#0e3328">✨ Elige una Bendición del Dragón</h3>
+        <p style="margin:0 0 8px;font-size:11.5px;color:#3c544a">Oleada ${battle.wave} completada. ¡Prepárate para la siguiente!</p>
+        <div class="blessing-grid">
+          ${battle.blessingChoices.map((b) => `<button type="button" class="blessing-card" data-pick-blessing="${esc(b.id)}">
+            <span class="blessing-ico">${b.icon}</span>
+            <span class="blessing-name">${esc(b.name)}</span>
+            <span class="blessing-desc">${esc(b.desc)}</span>
+          </button>`).join('')}
+        </div>
+      </div>`;
+      handSlot.querySelectorAll('[data-pick-blessing]').forEach((btn) => {
+        btn.onclick = () => {
+          const bid = btn.dataset.pickBlessing;
+          if (bid === 'b_fusion') battle.endlessBlessings.fusionMult += 0.25;
+          else if (bid === 'b_slow') battle.endlessBlessings.atbAdd += 3;
+          else if (bid === 'b_heal') battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + Math.round(battle.playerMaxHp * 0.4));
+          else if (bid === 'b_gold') battle.endlessBlessings.goldMult += 0.5;
+          else if (bid === 'b_items') { state.items.chili = (state.items.chili || 0) + 1; state.items.freeze = (state.items.freeze || 0) + 1; }
+          else if (bid === 'b_od') battle.endlessBlessings.odMult += 0.5;
+          playSfx('fusionReady');
+          advanceEndlessWave();
+        };
+      });
+      return;
+    }
+
     if (battle.finished === 'win') {
       const rw = battle.winRewards;
       const drops = battle.drops || [];
-      scrollAreaHtml = `<div class="feedback-card ok" style="text-align:center;padding:14px">
-        <div style="font-size:34px">${gym.badgeIco}</div>
-        <h3 style="margin:3px 0;font-family:var(--font-display);font-size:19px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
-        <p style="margin:3px 0 8px;font-size:12px;color:#3c544a">${rw.firstTime ? `Has ganado la <strong>${esc(gym.badge)}</strong>.` : `¡Repaso completado! (${rw.wins} vict. en ${esc(gym.city)})`}<br>${esc(gym.unlockHint)}</p>
-        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+      promptSlot.innerHTML = '';
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = `<div class="feedback-card ok" style="text-align:center;padding:12px">
+        <div class="victory-stars">
+          ${[1, 2, 3].map((s) => `<span class="v-star ${s <= rw.stars ? 'lit' : ''}" style="animation-delay:${s * 160}ms">★</span>`).join('')}
+        </div>
+        <h3 style="margin:2px 0;font-family:var(--font-display);font-size:18px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
+        <p style="margin:2px 0 6px;font-size:11.5px;color:#3c544a">${rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `¡Repaso! (${rw.wins} vict. en ${esc(gym.city)})`}</p>
+        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">+${rw.w} ✦</span>
           <span class="chip chip-jade">+${rw.d} ₫</span>
           <span class="chip">+${rw.e} ◈</span>
         </div>
-        ${drops.length ? `<div style="font-size:11px;font-weight:800;color:#134a3a">Botín de cartas:</div>
-        <div class="drop-list">
-          ${drops.map((dr) => `<span class="chip ${dr.isNew ? 'chip-gold' : 'chip-jade'}">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia de ${esc(dr.vi)}`}</span>`).join('')}
+        ${battle.firstTimeWin && !battle.chestOpened ? `<button type="button" class="chest-btn" id="btn-first-chest">🎁 Abrir Cofre 1.ª Victoria</button>` : ''}
+        ${drops.length ? `<div class="drop-list">
+          ${drops.map((dr) => `<span class="chip ${dr.isNew ? 'chip-gold' : 'chip-jade'}">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}
         </div>` : ''}
-        <div style="display:flex;gap:8px;justify-content:center">
-          <button type="button" class="btn btn-primary" id="btn-battle-exit">Volver al Mapa</button>
-          <button type="button" class="btn btn-arcade" id="btn-battle-packs">Ir a Tienda</button>
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">Volver al Mapa</button>
+          <button type="button" class="btn btn-arcade btn-sm" id="btn-battle-packs">Ir a Tienda</button>
         </div>
       </div>`;
-    } else if (battle.finished === 'lose') {
+      const chestBtn = document.getElementById('btn-first-chest');
+      if (chestBtn) {
+        chestBtn.onclick = () => {
+          battle.chestOpened = true;
+          state.dong += 90;
+          state.essence += 15;
+          state.items.freeze = (state.items.freeze || 0) + 1;
+          FX.confetti(52);
+          FX.flyCoinsFrom(chestBtn, 7);
+          playSfx('coinCascade');
+          persist();
+          updateHud();
+          toast('🎁 Cofre: +90 ₫, +15 ◈ y +1 Hielo 🧊');
+          patchBattleUI();
+        };
+      }
+      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-packs').onclick = () => { stopBattleTicker(); battle = null; setTab('packs'); };
+      return;
+    }
+
+    if (battle.finished === 'lose') {
       const lr = battle.loseRewards || { w: 0, d: 0 };
-      scrollAreaHtml = `<div class="feedback-card bad" style="text-align:center;padding:16px">
-        <h3 style="margin:4px 0;font-family:var(--font-display);font-size:20px;color:#96231a">Derrota en ${esc(gym.city)}</h3>
-        <p style="margin:4px 0 10px;font-size:12.5px;color:#553532">Los profesores vietnamitas no perdonan errores ni lentitud. Fusiona copias, equipa potenciadores y vuelve a intentarlo.</p>
-        <div style="display:flex;justify-content:center;gap:8px;margin-bottom:12px">
+      const drops = battle.drops || [];
+      promptSlot.innerHTML = '';
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = `<div class="feedback-card bad" style="text-align:center;padding:14px">
+        <h3 style="margin:3px 0;font-family:var(--font-display);font-size:19px;color:#96231a">${battle.mode === 'endless' ? `Fin del Torneo · Oleada ${battle.wave}` : `Derrota en ${esc(gym.city)}`}</h3>
+        <p style="margin:3px 0 8px;font-size:12px;color:#553532">Fusiona copias, usa potenciadores o prueba el ¡PARRY! cuando el ATB esté en rojo.</p>
+        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
           <span class="chip chip-gold">Consuelo: +${lr.w} ✦</span>
           <span class="chip chip-jade">+${lr.d} ₫</span>
         </div>
+        ${drops.length ? `<div class="drop-list">${drops.map((dr) => `<span class="chip chip-jade">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}</div>` : ''}
         <div style="display:flex;gap:8px;justify-content:center">
-          <button type="button" class="btn btn-soft" id="btn-battle-exit">Salir</button>
-          <button type="button" class="btn btn-crimson" id="btn-battle-retry">Reintentar</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-battle-exit">Mapa</button>
+          <button type="button" class="btn btn-crimson btn-sm" id="btn-battle-retry">Reintentar</button>
         </div>
       </div>`;
-    } else if (battle.awaitingNext && battle.feedback) {
+      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
+      return;
+    }
+
+    if (battle.awaitingNext && battle.feedback) {
       const fb = battle.feedback;
-      scrollAreaHtml = `<div class="feedback-card ${fb.ok ? 'ok' : 'bad'}" style="padding:12px">
+      promptSlot.innerHTML = '';
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = `<div class="feedback-card ${fb.ok ? 'ok' : 'bad'}" style="padding:11px">
         <div class="fb-head">
           <span class="fb-title">${esc(fb.title)}</span>
-          <span class="chip">Turno ${battle.turn}</span>
+          <span class="chip">T${battle.turn}</span>
         </div>
         <div class="fb-vi">${esc(fb.vi)}</div>
         <div class="fb-detail"><strong>Literal:</strong> ${esc(fb.literal)}</div>
         <div class="fb-detail"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
         ${fb.phonetic ? `<div class="fb-detail"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
-        ${fb.audio ? `<div class="audio-row" style="margin:8px 0 10px">
+        ${fb.trapOptions ? `<div class="trap-compare-row">
+          ${fb.trapOptions.map((op, i) => `<button type="button" class="trap-compare-btn ${i === fb.answerIdx ? 'correct' : ''}" data-cmp-audio="${esc(op.audio)}" data-cmp-txt="${esc(op.vi)}">🔊 ${esc(op.vi)}</button>`).join('')}
+        </div>` : ''}
+        ${fb.audio ? `<div class="audio-row" style="margin:6px 0 8px">
           <button type="button" class="audio-btn" id="btn-fb-audio">▶ Normal (1.0x)</button>
           <button type="button" class="audio-btn slow" id="btn-fb-slow">🐢 Lento (0.72x)</button>
         </div>` : ''}
-        <button type="button" class="btn btn-arcade btn-block" id="btn-next-turn">Siguiente turno →</button>
+        <button type="button" class="btn btn-arcade btn-block" id="btn-next-turn">${fb.ok ? 'Siguiente turno →' : '¡Entendido! →'}</button>
       </div>`;
-    } else {
-      let promptLabel = '';
-      let promptText = '';
-
-      if (ch.kind === 'trap') {
-        promptLabel = `🎧 Trampa · T${battle.turn}`;
-        promptText = ch.trap.prompt;
-        promptAudio = ch.answer.audio;
-        promptFallback = ch.answer.vi;
-      } else if (ch.kind === 'recipe') {
-        promptLabel = ch.audioOnly ? `🎧 Escucha (${ch.recipe.cards.length} cartas) · T${battle.turn}` : `✨ Fusiona ${ch.recipe.cards.length} cartas · T${battle.turn}`;
-        promptText = ch.audioOnly
-          ? 'Escucha la frase neuronal y ármala en orden:'
-          : `¿Cómo se dice: «${ch.recipe.spoken}»?`;
-        promptAudio = ch.recipe.audio;
-        promptFallback = ch.recipe.vi;
-      } else {
-        promptLabel = ch.audioOnly ? `🎧 Escucha · T${battle.turn}` : `📜 Traduce · T${battle.turn}`;
-        promptText = ch.audioOnly
-          ? 'Escucha el audio y toca la carta correcta:'
-          : `Elige: «${ch.card.spoken}»`;
-        promptAudio = ch.card.audio;
-        promptFallback = ch.card.vi;
-      }
-
-      pinnedPromptHtml = `<div class="prompt-card">
-        <div class="prompt-header">
-          <span class="prompt-type-lbl">${promptLabel}</span>
-          <div class="prompt-inline-audio">
-            <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
-            <button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Reproducir lento (0.72x)">🐢</button>
-          </div>
-        </div>
-        <p class="prompt-target ${ch.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
-      </div>`;
-
-      if (ch.kind === 'trap') {
-        pinnedTrayHtml = `<div class="fusion-tray" style="padding:4px 6px">${itemBeltHtml}</div>`;
-        scrollAreaHtml = `<div class="trap-grid">
-          ${ch.trap.options.map((opt, i) => `
-            <button type="button" class="trap-btn" data-trap-idx="${i}">
-              <span class="trap-vi">${esc(opt.vi)}</span>
-              <span class="trap-tone">${DATA.TONES[opt.tone].mark} · ${DATA.TONES[opt.tone].name}</span>
-            </button>
-          `).join('')}
-        </div>`;
-      } else {
-        const slotCount = ch.kind === 'recipe' ? ch.recipe.cards.length : 2;
-        const matched = findExactRecipe(battle.slots);
-        pinnedTrayHtml = `
-          <div class="fusion-tray ${matched ? 'fusion-ready' : ''}">
-            <div class="tray-head">
-              <span>${matched ? `🔥 ¡Fusión: ${esc(matched.vi)} (${matched.powerMult}×)!` : battle.chiliActive ? '🔥 Chile ×2 armado' : 'Combinación en orden'}</span>
-              <span>⚡ ${battle.focus}/${battle.maxFocus}</span>
-            </div>
-            <div class="tray-slots" style="grid-template-columns:repeat(${slotCount},1fr)">
-              ${Array.from({ length: slotCount }).map((_, idx) => {
-                const cid = battle.slots[idx];
-                if (cid) {
-                  const c = CARDS_MAP[cid];
-                  return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : ''}" data-remove-slot="${idx}">
-                    ${esc(c.vi)}
-                  </button>`;
-                }
-                return `<div class="tray-slot">${idx + 1}</div>`;
-              }).join('')}
-            </div>
-            <div class="tray-actions">
-              <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>${matched ? '🔥 ¡Fusión!' : '⚔ Atacar'}</button>
-              <button type="button" class="btn btn-soft btn-sm" id="btn-clear-slots">Limpiar</button>
-              <button type="button" class="btn btn-soft btn-sm" id="btn-hint" title="Gasta 1 ⚡ para revelar pistas">💡 1⚡</button>
-            </div>
-            ${itemBeltHtml}
-          </div>
-        `;
-
-        scrollAreaHtml = `<div class="hand-grid">
-          ${battle.hand.map((cid) => {
-            const card = CARDS_MAP[cid];
-            const selectedIdx = battle.slots.indexOf(cid);
-            return renderWordCard(card, {
-              selectedIdx,
-              hideHint: hideHints,
-              inBattle: true,
-              lanternHighlight: battle.lanternTargetId === cid,
-            });
-          }).join('')}
-        </div>`;
-      }
-    }
-
-    const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
-    const arenaCls = [
-      battle.arenaShake ? 'anim-arena-shake' : '',
-      isDragon ? 'arena-dragon' : '',
-      isFrozen ? 'arena-frozen' : '',
-      isDanger ? 'arena-danger' : '',
-    ].filter(Boolean).join(' ');
-
-    main.innerHTML = `<div class="view-pad battle-pad">
-      <div class="battle-pinned">
-        <div class="battle-topbar">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Mapa</button>
-          <span class="chip chip-jade">${esc(gym.city)}</span>
-          <div style="display:flex;align-items:center;gap:4px">
-            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:4px 7px" title="Efectos de sonido">${state.sfxMuted ? '🔇' : '🔊'}</button>
-            ${battle.feedback && !battle.awaitingNext && !battle.finished ? `<button type="button" class="btn btn-soft btn-sm" id="btn-last-fb" title="Ver explicación del turno anterior" style="padding:4px 7px">📖</button>` : ''}
-            <span class="chip ${battle.streak >= 2 ? 'chip-gold' : ''}">Racha ${battle.streak}</span>
-          </div>
-        </div>
-
-        <div class="arena-box ${arenaCls}">
-          <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
-          <div class="arena-shade"></div>
-          <div class="arena-sparks" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-
-          <div class="battle-pad-enemy" aria-hidden="true"></div>
-          <div class="battle-pad-player" aria-hidden="true"></div>
-
-          <div class="fighter-hud enemy-hud">
-            <div class="fh-row">
-              <span class="fh-name">${esc(gym.name)}</span>
-              <span class="fh-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
-            </div>
-            <div class="hp-track">
-              <div class="hp-trail" id="enemy-hp-trail" style="width:${eTrailPct}%"></div>
-              <div class="hp-fill ${eHpCls}" style="width:${ePct}%"></div>
-            </div>
-            <div class="atb-wrap" title="Tiempo para el contraataque del profesor">
-              <span class="atb-lbl">${isFrozen ? '❄' : 'ATB'}</span>
-              <div class="atb-track">
-                <div class="atb-fill ${isFrozen ? 'frozen' : battle.enemyAtb >= 70 ? 'hot' : ''}" id="enemy-atb-fill" style="width:${battle.enemyAtb.toFixed(1)}%"></div>
-              </div>
-            </div>
-            <div class="fh-status">
-              ${gym.shield ? `<span class="fh-tag shield">🛡 Escudo</span>` : ''}
-              ${battle.phase2Active ? `<span class="fh-tag phase2">🔥 F2</span>` : ''}
-              <span class="fh-tag" title="Carga especial del jefe">Carga <span class="charge-orbs">${chargeOrbs}</span></span>
-            </div>
-          </div>
-
-          <div class="enemy-sprite-wrap ${battle.enemyHit ? 'anim-hit' : ''} ${battle.enemyLunge ? 'anim-lunge-e' : ''} ${battle.phase2Active ? 'phase2-glow' : ''}">
-            <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
-          </div>
-
-          <div class="player-sprite-wrap ${battle.playerHit ? 'anim-hit' : ''} ${battle.playerLunge ? 'anim-lunge-p' : ''}">
-            <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
-          </div>
-
-          <div class="fighter-hud player-hud">
-            <div class="fh-row">
-              <span class="fh-name">Tú</span>
-              <span class="fh-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
-            </div>
-            <div class="hp-track">
-              <div class="hp-trail" id="player-hp-trail" style="width:${pTrailPct}%"></div>
-              <div class="hp-fill ${pHpCls}" style="width:${pPct}%"></div>
-            </div>
-            <div class="atb-wrap" title="Overdrive Dragón: ×1.8 daño y ×2 ₫">
-              <span class="atb-lbl">${isDragon ? `🐉${battle.dragonTurns}T` : '🐉'}</span>
-              <div class="od-track">
-                <div class="od-fill ${isDragon ? 'active' : ''}" style="width:${isDragon ? 100 : battle.overdrive}%"></div>
-              </div>
-            </div>
-            <div class="fh-status">
-              <span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>
-              ${isDragon ? `<span class="fh-tag streak">🐉 ×1.8</span>` : battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}
-            </div>
-          </div>
-
-          ${battle.bossSpeech ? `<div class="boss-speech">${esc(battle.bossSpeech)}</div>` : ''}
-          ${battle.projDir ? `<div class="proj-orb ${battle.projDir}"></div><div class="vfx-ring ${battle.projDir === 'from-player' ? 'target-enemy' : 'target-player'}"></div>` : ''}
-          ${renderVfxSvg(battle.vfxType)}
-          ${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}
-          ${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}
-          ${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}
-        </div>
-
-        ${pinnedPromptHtml}
-        ${pinnedTrayHtml}
-      </div>
-
-      <div class="battle-hand-scroll">
-        ${scrollAreaHtml}
-      </div>
-    </div>`;
-
-    const bsfx = document.getElementById('btn-battle-sfx');
-    if (bsfx) {
-      bsfx.onclick = () => {
-        state.sfxMuted = !state.sfxMuted;
-        persist();
-        bsfx.textContent = state.sfxMuted ? '🔇' : '🔊';
-        toast(state.sfxMuted ? 'Efectos RPG silenciados (la voz sigue activa).' : 'Efectos RPG activados.');
-      };
-    }
-
-    const pa = document.getElementById('btn-prompt-audio');
-    const ps = document.getElementById('btn-prompt-slow');
-    const fa = document.getElementById('btn-fb-audio');
-    const fs = document.getElementById('btn-fb-slow');
-    if (pa) pa.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 1.0, pa, promptFallback); };
-    if (ps) ps.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
-    if (fa && battle.feedback && battle.feedback.audio) {
-      fa.onclick = () => playNeuralAudio(battle.feedback.audio, 1.0, fa, battle.feedback.vi);
-    }
-    if (fs && battle.feedback && battle.feedback.audio) {
-      fs.onclick = () => playNeuralAudio(battle.feedback.audio, 0.72, fs, battle.feedback.vi);
-    }
-
-    const nextTurnBtn = document.getElementById('btn-next-turn');
-    if (nextTurnBtn) {
-      nextTurnBtn.onclick = () => {
+      const fa = document.getElementById('btn-fb-audio');
+      const fs = document.getElementById('btn-fb-slow');
+      if (fa && fb.audio) fa.onclick = () => playNeuralAudio(fb.audio, 1.0, fa, fb.vi);
+      if (fs && fb.audio) fs.onclick = () => playNeuralAudio(fb.audio, 0.72, fs, fb.vi);
+      handSlot.querySelectorAll('[data-cmp-audio]').forEach((b) => {
+        b.onclick = () => playNeuralAudio(b.dataset.cmpAudio, 0.88, b, b.dataset.cmpTxt);
+      });
+      document.getElementById('btn-next-turn').onclick = () => {
         playSfx('cardPick');
         battle.awaitingNext = false;
         battle.turn += 1;
-        rollChallenge();
-        render();
+        rollChallenge(false);
+        patchBattleUI();
       };
+      return;
     }
 
-    const lastFbBtn = document.getElementById('btn-last-fb');
-    if (lastFbBtn && battle.feedback) {
-      lastFbBtn.onclick = () => {
-        const fb = battle.feedback;
-        openModal(`
-          <div class="modal-head">
-            <div>
-              <span class="chip ${fb.ok ? 'chip-jade' : 'chip-danger'}">${esc(fb.title)}</span>
-              <h2 class="modal-vi" style="font-size:22px;margin-top:4px">${esc(fb.vi)}</h2>
-            </div>
-            <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
-          </div>
-          <div class="meaning-box">
-            <div class="meaning-row"><strong>Literal:</strong> ${esc(fb.literal)}</div>
-            <div class="meaning-row"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
-            ${fb.phonetic ? `<div class="meaning-row"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
-          </div>
-          ${fb.audio ? `<div class="audio-row">
-            <button type="button" class="audio-btn" id="modal-fb-audio">▶ Normal</button>
-            <button type="button" class="audio-btn slow" id="modal-fb-slow">🐢 Lento</button>
-          </div>` : ''}
-        `);
-        document.getElementById('btn-close-modal').onclick = closeModal;
-        const mfa = document.getElementById('modal-fb-audio');
-        const mfs = document.getElementById('modal-fb-slow');
-        if (mfa) mfa.onclick = () => playNeuralAudio(fb.audio, 1.0, mfa, fb.vi);
-        if (mfs) mfs.onclick = () => playNeuralAudio(fb.audio, 0.72, mfs, fb.vi);
-      };
+    // Active Turn Prompt
+    let promptLabel = '';
+    let promptText = '';
+    let promptAudio = '';
+    let promptFallback = '';
+
+    if (ch.kind === 'trap') {
+      promptLabel = `🎧 Trampa · T${battle.turn}`;
+      promptText = ch.trap.prompt;
+      promptAudio = ch.answer.audio;
+      promptFallback = ch.answer.vi;
+    } else if (ch.kind === 'recipe') {
+      promptLabel = ch.audioOnly ? `🎧 Escucha (${ch.recipe.cards.length}) · T${battle.turn}` : `✨ Fusiona ${ch.recipe.cards.length} cartas · T${battle.turn}`;
+      promptText = ch.audioOnly ? 'Escucha la frase y ármala en orden:' : `¿Cómo se dice: «${ch.recipe.spoken}»?`;
+      promptAudio = ch.recipe.audio;
+      promptFallback = ch.recipe.vi;
+    } else {
+      promptLabel = ch.audioOnly ? `🎧 Escucha · T${battle.turn}` : `📜 Traduce · T${battle.turn}`;
+      promptText = ch.audioOnly ? 'Escucha y toca la carta correcta (2 toques = atacar):' : `Elige: «${ch.card.spoken}»`;
+      promptAudio = ch.card.audio;
+      promptFallback = ch.card.vi;
     }
 
-    const leaveBtn = document.getElementById('btn-leave-battle');
-    if (leaveBtn) leaveBtn.onclick = () => { stopBattleTicker(); battle = null; render(); };
+    promptSlot.innerHTML = `<div class="prompt-card">
+      <div class="prompt-header">
+        <span class="prompt-type-lbl">${promptLabel}</span>
+        <div class="prompt-inline-audio">
+          <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
+          <button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Reproducir lento (0.72x)">🐢</button>
+        </div>
+      </div>
+      <p class="prompt-target ${ch.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
+    </div>`;
 
-    const exitBtn = document.getElementById('btn-battle-exit');
-    if (exitBtn) exitBtn.onclick = () => { stopBattleTicker(); battle = null; render(); };
+    const pa = document.getElementById('btn-prompt-audio');
+    const ps = document.getElementById('btn-prompt-slow');
+    if (pa) pa.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 1.0, pa, promptFallback); };
+    if (ps) ps.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
 
-    const packsBtn = document.getElementById('btn-battle-packs');
-    if (packsBtn) packsBtn.onclick = () => { stopBattleTicker(); battle = null; setTab('packs'); };
+    if (ch.kind === 'trap') {
+      traySlot.innerHTML = `<div class="fusion-tray" style="padding:4px 6px">${itemBeltHtml}</div>`;
+      handSlot.innerHTML = `<div class="trap-grid">
+        ${ch.trap.options.map((opt, i) => `
+          <button type="button" class="trap-btn" data-trap-idx="${i}">
+            <span class="trap-vi">${esc(opt.vi)}</span>
+            <span class="trap-tone">${DATA.TONES[opt.tone].mark} · ${DATA.TONES[opt.tone].name}</span>
+          </button>
+        `).join('')}
+      </div>`;
+      traySlot.querySelectorAll('[data-use-item]').forEach((btn) => { btn.onclick = () => useBattleItem(btn.dataset.useItem); });
+      handSlot.querySelectorAll('[data-trap-idx]').forEach((btn) => { btn.onclick = () => submitTrapChoice(Number(btn.dataset.trapIdx)); });
+      return;
+    }
 
-    const retryBtn = document.getElementById('btn-battle-retry');
-    if (retryBtn) retryBtn.onclick = () => startBattle(gym.id);
+    const slotCount = ch.kind === 'recipe' ? ch.recipe.cards.length : 1;
+    const matched = ch.kind === 'recipe' ? findExactRecipe(battle.slots) : null;
+    const useHintFocus = gym.hideHints && !battle.hintRevealed;
 
-    const attackBtn = document.getElementById('btn-attack');
-    if (attackBtn) attackBtn.onclick = submitBattleAttack;
+    traySlot.innerHTML = `<div class="fusion-tray ${matched ? 'fusion-ready' : ''}">
+      <div class="tray-head">
+        <span>${matched ? `🔥 ¡Fusión: ${esc(matched.vi)} (${matched.powerMult}×)!` : battle.chiliActive ? '🔥 Chile ×2 armado' : ch.kind === 'word' ? 'Toca 2 veces para golpe rápido' : 'Combinación en orden'}</span>
+        <span>⚡ ${battle.focus}/${battle.maxFocus}</span>
+      </div>
+      <div class="tray-slots" style="grid-template-columns:repeat(${slotCount},1fr)">
+        ${Array.from({ length: slotCount }).map((_, idx) => {
+          const cid = battle.slots[idx];
+          if (cid) {
+            return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : ''}" data-remove-slot="${idx}">${esc(CARDS_MAP[cid].vi)}</button>`;
+          }
+          return `<div class="tray-slot">${idx + 1}</div>`;
+        }).join('')}
+      </div>
+      <div class="tray-actions">
+        <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>${matched ? '🔥 ¡Fusión!' : '⚔ Atacar'}</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-clear-slots">Limpiar</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-focus-skill" title="${useHintFocus ? 'Revela pistas por 1 ⚡' : 'Foco: elimina 2 cartas falsas y frena ATB 2.5s'}">${useHintFocus ? '💡 1⚡' : '✨ 2⚡'}</button>
+      </div>
+      ${itemBeltHtml}
+    </div>`;
 
-    const clearBtn = document.getElementById('btn-clear-slots');
-    if (clearBtn) clearBtn.onclick = () => { playSfx('cardRemove'); battle.slots = []; render(); };
+    const isFreshDeal = handSlot.dataset.dealKey !== String(battle.dealKey);
+    handSlot.dataset.dealKey = String(battle.dealKey);
+    handSlot.innerHTML = `<div class="hand-grid">
+      ${battle.hand.map((cid, i) => {
+        const card = CARDS_MAP[cid];
+        const selectedIdx = battle.slots.indexOf(cid);
+        return renderWordCard(card, {
+          selectedIdx,
+          hideHint: hideHints,
+          inBattle: true,
+          lanternHighlight: battle.lanternTargetId === cid,
+          weakHit: card.type === gym.weakType,
+          eliminated: battle.eliminatedIds.includes(cid),
+          dealIdx: isFreshDeal ? i : null,
+        });
+      }).join('')}
+    </div>`;
 
-    const hintBtn = document.getElementById('btn-hint');
-    if (hintBtn) {
-      hintBtn.onclick = () => {
-        if (battle.hintRevealed) { toast('Las pistas ya están visibles.'); return; }
-        if (battle.focus < 1) { toast('Necesitas 1 ⚡ de Concentración.'); return; }
+    document.getElementById('btn-attack').onclick = submitBattleAttack;
+    document.getElementById('btn-clear-slots').onclick = () => { playSfx('cardRemove'); battle.slots = []; patchBattleUI(); };
+    document.getElementById('btn-focus-skill').onclick = () => {
+      if (useHintFocus) {
+        if (battle.focus < 1) { toast('Necesitas 1 ⚡.'); return; }
         battle.focus -= 1;
         battle.hintRevealed = true;
         playSfx('coin');
         toast('💡 Pistas reveladas para este turno.');
-        render();
-      };
-    }
+      } else {
+        if (battle.focus < 2) { toast('Necesitas 2 ⚡ para Foco.'); return; }
+        const needed = ch.kind === 'recipe' ? ch.recipe.cards : [ch.card.id];
+        const wrong = battle.hand.filter((id) => !needed.includes(id) && !battle.eliminatedIds.includes(id) && !battle.slots.includes(id));
+        if (!wrong.length) { toast('Ya no hay distractores por descartar.'); return; }
+        battle.focus -= 2;
+        for (let i = 0; i < Math.min(2, wrong.length); i++) {
+          const idx = Math.floor(Math.random() * wrong.length);
+          battle.eliminatedIds.push(wrong.splice(idx, 1)[0]);
+        }
+        pauseAtbBrief(2500);
+        playSfx('fusionReady');
+        toast('✨ Foco: 2 cartas falsas descartadas y rival frenado 2.5 s.');
+      }
+      patchBattleUI();
+    };
 
-    main.querySelectorAll('[data-use-item]').forEach((btn) => {
-      btn.onclick = () => useBattleItem(btn.dataset.useItem);
+    traySlot.querySelectorAll('[data-use-item]').forEach((btn) => { btn.onclick = () => useBattleItem(btn.dataset.useItem); });
+    traySlot.querySelectorAll('[data-remove-slot]').forEach((btn) => {
+      btn.onclick = () => { battle.slots.splice(Number(btn.dataset.removeSlot), 1); playSfx('cardRemove'); patchBattleUI(); };
     });
 
-    main.querySelectorAll('[data-trap-idx]').forEach((btn) => {
-      btn.onclick = () => submitTrapChoice(Number(btn.dataset.trapIdx));
-    });
-
-    main.querySelectorAll('[data-remove-slot]').forEach((btn) => {
+    handSlot.querySelectorAll('.hand-grid [data-card-id]').forEach((btn) => {
       btn.onclick = () => {
-        const idx = Number(btn.dataset.removeSlot);
-        battle.slots.splice(idx, 1);
-        playSfx('cardRemove');
-        render();
-      };
-    });
-
-    main.querySelectorAll('.hand-grid [data-card-id]').forEach((btn) => {
-      btn.onclick = () => {
+        if (battle.comboRibbon) return;
         const cid = btn.dataset.cardId;
-        const maxLen = battle.challenge.kind === 'recipe' ? battle.challenge.recipe.cards.length : 2;
+        const maxLen = ch.kind === 'recipe' ? ch.recipe.cards.length : 1;
         const existingIdx = battle.slots.indexOf(cid);
         if (existingIdx >= 0) {
+          if (ch.kind === 'word') {
+            submitBattleAttack();
+            return;
+          }
           battle.slots.splice(existingIdx, 1);
           playSfx('cardRemove');
+          patchBattleUI();
         } else if (battle.slots.length < maxLen) {
+          flyCardGhost(btn, battle.slots.length);
           battle.slots.push(cid);
-          const matchedNow = findExactRecipe(battle.slots);
-          if (matchedNow) {
-            playSfx('fusionReady');
-          } else {
-            playSfx('cardPick');
-          }
+          const matchedNow = ch.kind === 'recipe' ? findExactRecipe(battle.slots) : null;
+          if (matchedNow) playSfx('fusionReady');
+          else playComboSfx('pick', battle.slots.length - 1);
+          haptic(10);
           const card = CARDS_MAP[cid];
           if (card) playNeuralAudio(card.audio, 1.0, null, card.vi);
+          patchBattleUI();
         } else {
-          toast(`Máximo ${maxLen} cartas en este reto.`);
+          btn.classList.remove('card-reject-shake');
+          void btn.offsetWidth;
+          btn.classList.add('card-reject-shake');
+          haptic(18);
+          toast(`Máximo ${maxLen} carta${maxLen > 1 ? 's' : ''} en este reto.`);
         }
-        render();
       };
     });
   }
 
+  // ---------------- META MODALS: MISSIONS, ACHIEVEMENTS, MILESTONES & ROULETTE ----------------
+  function grantRandomCopies(count) {
+    const ownedIds = Object.keys(state.cards);
+    const pool = ownedIds.length ? ownedIds : DATA.CARDS.filter((c) => c.starter).map((c) => c.id);
+    const drops = [];
+    for (let i = 0; i < count; i++) {
+      const cid = pool[Math.floor(Math.random() * pool.length)];
+      drops.push(grantCardDrop(cid));
+    }
+    return drops;
+  }
+
+  function openMissionsModal(tab = 'quests') {
+    ensureDailyState();
+    const poolMap = Object.fromEntries((DATA.DAILY_QUEST_POOL || []).map((q) => [q.id, q]));
+    const totStars = getTotalGymStars();
+
+    let bodyHtml = '';
+    if (tab === 'quests') {
+      bodyHtml = `<div class="quest-list">${state.daily.quests.map((q) => {
+        const tpl = poolMap[q.id];
+        if (!tpl) return '';
+        const claimed = state.daily.claimed.includes(q.id);
+        const done = q.progress >= tpl.target;
+        const pct = Math.min(100, Math.round((q.progress / tpl.target) * 100));
+        return `<div class="quest-card ${done && !claimed ? 'ready' : ''}">
+          <div class="quest-info">
+            <div class="quest-title">${esc(tpl.title)} (${q.progress}/${tpl.target})</div>
+            <div class="quest-sub">${esc(tpl.desc)} · +${tpl.rewardDong}₫ +${tpl.rewardEss}◈</div>
+            <div class="quest-bar"><div class="quest-bar-fill" style="width:${pct}%"></div></div>
+          </div>
+          <button type="button" class="btn ${claimed ? 'btn-soft' : done ? 'btn-arcade' : 'btn-soft'} btn-sm" data-claim-quest="${esc(q.id)}" ${done && !claimed ? '' : 'disabled'}>
+            ${claimed ? '✓' : done ? 'Reclamar' : `${pct}%`}
+          </button>
+        </div>`;
+      }).join('')}</div>`;
+    } else if (tab === 'achievements') {
+      bodyHtml = `<div class="quest-list">${(DATA.ACHIEVEMENTS || []).map((a) => {
+        const claimed = state.achievements.includes(a.id);
+        const done = a.check(state);
+        return `<div class="quest-card ${done && !claimed ? 'ready' : ''}">
+          <div style="font-size:20px">${a.icon}</div>
+          <div class="quest-info">
+            <div class="quest-title">${esc(a.name)}</div>
+            <div class="quest-sub">${esc(a.desc)} · +${a.rewardDong}₫ +${a.rewardEss}◈</div>
+          </div>
+          <button type="button" class="btn ${claimed ? 'btn-soft' : done ? 'btn-gold' : 'btn-soft'} btn-sm" data-claim-ach="${esc(a.id)}" ${done && !claimed ? '' : 'disabled'}>
+            ${claimed ? '✓' : done ? '¡Cobrar!' : '🔒'}
+          </button>
+        </div>`;
+      }).join('')}</div>`;
+    } else {
+      bodyHtml = `<div style="font-size:11.5px;color:#3c544a;margin-bottom:6px;text-align:center">Estrellas totales en Dojos: <strong>★ ${totStars}/18</strong></div>
+      <div class="quest-list">${(DATA.STAR_MILESTONES || []).map((m) => {
+        const claimed = state.starMilestonesClaimed.includes(m.stars);
+        const done = totStars >= m.stars;
+        return `<div class="quest-card ${done && !claimed ? 'ready' : ''}">
+          <div class="quest-info">
+            <div class="quest-title">★ ${m.stars} Estrellas</div>
+            <div class="quest-sub">${esc(m.label)}</div>
+            <div class="quest-bar"><div class="quest-bar-fill" style="width:${Math.min(100, Math.round((totStars / m.stars) * 100))}%"></div></div>
+          </div>
+          <button type="button" class="btn ${claimed ? 'btn-soft' : done ? 'btn-arcade' : 'btn-soft'} btn-sm" data-claim-ms="${m.stars}" ${done && !claimed ? '' : 'disabled'}>
+            ${claimed ? '✓' : done ? 'Abrir' : '🔒'}
+          </button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+
+    openModal(`
+      <div class="modal-head">
+        <div>
+          <span class="chip chip-gold">🔥 Racha diaria: ${state.dailyStreak.count || 1}</span>
+          <h2 class="modal-vi" style="font-size:20px;margin-top:4px">Progreso &amp; Premios</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+      </div>
+      <div class="modal-tabs">
+        <button type="button" class="modal-tab-btn ${tab === 'quests' ? 'active' : ''}" data-mtab="quests">Misiones</button>
+        <button type="button" class="modal-tab-btn ${tab === 'achievements' ? 'active' : ''}" data-mtab="achievements">Logros</button>
+        <button type="button" class="modal-tab-btn ${tab === 'milestones' ? 'active' : ''}" data-mtab="milestones">Hitos ★</button>
+      </div>
+      ${bodyHtml}
+    `);
+
+    document.getElementById('btn-close-modal').onclick = () => { closeModal(); if (currentTab === 'battle' && !battle) render(); };
+    document.querySelectorAll('[data-mtab]').forEach((b) => { b.onclick = () => openMissionsModal(b.dataset.mtab); });
+
+    document.querySelectorAll('[data-claim-quest]').forEach((b) => {
+      b.onclick = () => {
+        const qid = b.dataset.claimQuest;
+        const tpl = poolMap[qid];
+        if (!tpl || state.daily.claimed.includes(qid)) return;
+        state.daily.claimed.push(qid);
+        state.dong += tpl.rewardDong;
+        state.essence += tpl.rewardEss;
+        playSfx('coinCascade');
+        FX.confetti(34);
+        FX.flyCoinsFrom(b, 6);
+        persist();
+        updateHud();
+        toast(`🎉 +${tpl.rewardDong}₫ y +${tpl.rewardEss}◈`);
+        openMissionsModal('quests');
+      };
+    });
+
+    document.querySelectorAll('[data-claim-ach]').forEach((b) => {
+      b.onclick = () => {
+        const a = DATA.ACHIEVEMENTS.find((x) => x.id === b.dataset.claimAch);
+        if (!a || state.achievements.includes(a.id)) return;
+        state.achievements.push(a.id);
+        state.dong += a.rewardDong;
+        state.essence += a.rewardEss;
+        playSfx('victoryFanfare');
+        FX.confetti(48);
+        FX.flyCoinsFrom(b, 6);
+        persist();
+        updateHud();
+        toast(`🏅 ¡Logro «${a.name}» reclamado!`);
+        openMissionsModal('achievements');
+      };
+    });
+
+    document.querySelectorAll('[data-claim-ms]').forEach((b) => {
+      b.onclick = () => {
+        const target = Number(b.dataset.claimMs);
+        const m = DATA.STAR_MILESTONES.find((x) => x.stars === target);
+        if (!m || state.starMilestonesClaimed.includes(target)) return;
+        state.starMilestonesClaimed.push(target);
+        state.dong += m.rewardDong;
+        state.essence += m.rewardEss;
+        if (m.items) Object.entries(m.items).forEach(([k, v]) => { state.items[k] = (state.items[k] || 0) + v; });
+        if (m.copies) grantRandomCopies(m.copies);
+        playSfx('victoryFanfare');
+        FX.confetti(56);
+        FX.flyCoinsFrom(b, 8);
+        persist();
+        updateHud();
+        toast(`🎁 ¡Cofre de ${m.stars}★ abierto! ${m.label}`);
+        openMissionsModal('milestones');
+      };
+    });
+  }
+
+  function openRouletteModal() {
+    const canFree = state.freeSpinDate !== todayKey();
+    const canChest = (state.chestCharge || 0) >= 3;
+    const ready = canFree || canChest;
+    const rewards = DATA.ROULETTE_REWARDS || [];
+    let spinning = false;
+
+    openModal(`
+      <div class="modal-head">
+        <div>
+          <span class="chip chip-gold">${canFree ? 'Giro diario gratis' : `Cofre: ${state.chestCharge || 0}/3 vict.`}</span>
+          <h2 class="modal-vi" style="font-size:20px;margin-top:4px">Ruleta de Saigón</h2>
+        </div>
+        <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+      </div>
+      <div class="roulette-wrap">
+        <div class="roulette-pointer"></div>
+        <div class="roulette-wheel" id="roulette-wheel">
+          ${rewards.map((r, i) => `<span class="roulette-label" style="transform:rotate(${i * 60 + 30 - 90}deg) translate(28px, -7px)">${esc(r.label)}</span>`).join('')}
+        </div>
+      </div>
+      <div id="roulette-result" style="text-align:center;font-size:12.5px;font-weight:800;min-height:22px;color:#0e3328;margin-bottom:8px"></div>
+      <button type="button" class="btn ${ready ? 'btn-arcade' : 'btn-soft'} btn-block" id="btn-spin-wheel" ${ready ? '' : 'disabled'}>
+        ${ready ? '🎡 ¡Girar ahora!' : 'Gana 3 duelos o vuelve mañana'}
+      </button>
+    `);
+    document.getElementById('btn-close-modal').onclick = () => { closeModal(); render(); };
+    const spinBtn = document.getElementById('btn-spin-wheel');
+    if (spinBtn && ready) {
+      spinBtn.onclick = () => {
+        if (spinning) return;
+        spinning = true;
+        spinBtn.disabled = true;
+        if (canFree) state.freeSpinDate = todayKey();
+        else state.chestCharge = Math.max(0, (state.chestCharge || 0) - 3);
+        state.stats.rouletteSpins = (state.stats.rouletteSpins || 0) + 1;
+        const winIdx = Math.floor(Math.random() * rewards.length);
+        const rw = rewards[winIdx];
+        const deg = 360 * 5 + (360 - (winIdx * 60 + 30));
+        const wheel = document.getElementById('roulette-wheel');
+        if (wheel) wheel.style.transform = `rotate(${deg}deg)`;
+        let ticks = 0;
+        const ti = setInterval(() => {
+          ticks += 1;
+          playTick(ticks > 14);
+          if (ticks >= 18) clearInterval(ti);
+        }, 150);
+        setTimeout(() => {
+          if (rw.dong) state.dong += rw.dong;
+          if (rw.essence) state.essence += rw.essence;
+          if (rw.items) Object.entries(rw.items).forEach(([k, v]) => { state.items[k] = (state.items[k] || 0) + v; });
+          if (rw.copies) grantRandomCopies(rw.copies);
+          persist();
+          updateHud();
+          playSfx('victoryFanfare');
+          FX.confetti(48);
+          const resEl = document.getElementById('roulette-result');
+          if (resEl) resEl.textContent = `🎉 ¡Premio: ${rw.label}!`;
+          spinBtn.textContent = 'Listo';
+          toast(`🎡 Ruleta de Saigón: ${rw.label}`);
+        }, 3250);
+      };
+    }
+  }
+
   function renderDeckView(main) {
     const ownedCount = Object.keys(state.cards).length;
+    const mergeReadyCount = DATA.CARDS.filter((c) => canMergeCard(c.id)).length;
     const filtered = deckFilter === 'all'
       ? DATA.CARDS
-      : DATA.CARDS.filter((c) => c.type === deckFilter);
+      : deckFilter === 'merge'
+        ? DATA.CARDS.filter((c) => canMergeCard(c.id))
+        : DATA.CARDS.filter((c) => c.type === deckFilter);
 
     main.innerHTML = `<div class="view-pad">
       <div class="section-head">
         <div>
           <h2 class="section-title">Mi Mazo</h2>
-          <p class="section-sub">${ownedCount}/36 cartas · Toca una carta para oírla, fusionar copias ★ o subir nivel</p>
+          <p class="section-sub">${ownedCount}/36 cartas · ⭐ Favorita da +15% daño de tipo y +2₫</p>
         </div>
       </div>
 
       <div class="filter-strip">
         <button type="button" class="filter-pill ${deckFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (36)</button>
+        ${mergeReadyCount > 0 ? `<button type="button" class="filter-pill ${deckFilter === 'merge' ? 'active' : ''}" data-filter="merge" style="border-color:#d89617">★ Fusionables (${mergeReadyCount})</button>` : ''}
         ${Object.values(DATA.TYPES).map((t) => `
           <button type="button" class="filter-pill ${deckFilter === t.id ? 'active' : ''}" data-filter="${t.id}">${t.icon} ${esc(t.name)}</button>
         `).join('')}
@@ -2037,6 +3392,7 @@
       <div class="recipe-list">
         ${DATA.RECIPES.map((r) => {
           const discovered = state.discoveredRecipes.includes(r.id);
+          const canLoad = r.cards.every((cid) => state.cards[cid]);
           return `<article class="recipe-card ${discovered ? 'discovered' : ''}">
             <div class="recipe-top">
               <span class="chip ${discovered ? 'chip-gold' : ''}">${r.cards.length} cartas · ×${r.powerMult} daño</span>
@@ -2057,6 +3413,7 @@
               <div class="audio-row" style="margin-top:6px">
                 <button type="button" class="audio-btn" data-phrase-audio="${esc(r.audio)}" data-phrase-txt="${esc(r.vi)}">▶ Normal</button>
                 <button type="button" class="audio-btn slow" data-phrase-slow="${esc(r.audio)}" data-phrase-txt="${esc(r.vi)}">🐢 Lento</button>
+                ${canLoad ? `<button type="button" class="btn btn-soft btn-sm" data-lab-load="${esc(r.id)}" style="padding:4px 8px;font-size:10.5px">⚡ Cargar</button>` : ''}
               </div>
             ` : `<div style="font-size:11px;color:#6e5f4d;margin-top:4px">Combina estas cartas arriba o en combate para desbloquear su audio y recompensa.</div>`}
           </article>`;
@@ -2071,6 +3428,7 @@
         if (idx >= 0) labSlots.splice(idx, 1);
         else if (labSlots.length < 4) {
           labSlots.push(cid);
+          playComboSfx('pick', labSlots.length - 1);
           playNeuralAudio(CARDS_MAP[cid].audio, 1.0, null, CARDS_MAP[cid].vi);
         }
         render();
@@ -2078,8 +3436,15 @@
     });
 
     main.querySelectorAll('[data-lab-remove]').forEach((btn) => {
+      btn.onclick = () => { labSlots.splice(Number(btn.dataset.labRemove), 1); render(); };
+    });
+
+    main.querySelectorAll('[data-lab-load]').forEach((btn) => {
       btn.onclick = () => {
-        labSlots.splice(Number(btn.dataset.labRemove), 1);
+        const r = RECIPES_MAP[btn.dataset.labLoad];
+        if (!r) return;
+        labSlots = [...r.cards];
+        playSfx('fusionReady');
         render();
       };
     });
@@ -2099,8 +3464,12 @@
             state.dong += 25;
             persist();
             updateHud();
+            FX.confetti(44);
+            playSfx('victoryFanfare');
+            toast(`✨ ¡Frase descubierta: ${match.vi}! (+40 ✦ +25 ₫)`);
+          } else {
+            playSfx('combo');
           }
-          playSfx('combo');
           playNeuralAudio(match.audio, 1.0, null, match.vi);
           labFeedback = {
             ok: true,
@@ -2121,27 +3490,21 @@
 
     const labAudio = document.getElementById('btn-lab-audio');
     const labSlow = document.getElementById('btn-lab-slow');
-    if (labAudio && labFeedback && labFeedback.recipe) {
-      labAudio.onclick = () => playNeuralAudio(labFeedback.recipe.audio, 1.0, labAudio, labFeedback.recipe.vi);
-    }
-    if (labSlow && labFeedback && labFeedback.recipe) {
-      labSlow.onclick = () => playNeuralAudio(labFeedback.recipe.audio, 0.72, labSlow, labFeedback.recipe.vi);
-    }
+    if (labAudio && labFeedback && labFeedback.recipe) labAudio.onclick = () => playNeuralAudio(labFeedback.recipe.audio, 1.0, labAudio, labFeedback.recipe.vi);
+    if (labSlow && labFeedback && labFeedback.recipe) labSlow.onclick = () => playNeuralAudio(labFeedback.recipe.audio, 0.72, labSlow, labFeedback.recipe.vi);
 
-    main.querySelectorAll('[data-phrase-audio]').forEach((btn) => {
-      btn.onclick = () => playNeuralAudio(btn.dataset.phraseAudio, 1.0, btn, btn.dataset.phraseTxt);
-    });
-    main.querySelectorAll('[data-phrase-slow]').forEach((btn) => {
-      btn.onclick = () => playNeuralAudio(btn.dataset.phraseSlow, 0.72, btn, btn.dataset.phraseTxt);
-    });
+    main.querySelectorAll('[data-phrase-audio]').forEach((btn) => { btn.onclick = () => playNeuralAudio(btn.dataset.phraseAudio, 1.0, btn, btn.dataset.phraseTxt); });
+    main.querySelectorAll('[data-phrase-slow]').forEach((btn) => { btn.onclick = () => playNeuralAudio(btn.dataset.phraseSlow, 0.72, btn, btn.dataset.phraseTxt); });
   }
 
   function renderDojoView(main) {
     const rates = computeRates();
     const feverMult = getFeverMult();
-    const feverPct = Math.min(100, (feverCount / 10) * 100);
-    const clickBonusW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * feverMult);
-    const clickBonusD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * feverMult);
+    const feverRemain = Math.max(0, feverExpiresAt - Date.now());
+    const feverPct = feverCount > 0 ? Math.min(100, (feverRemain / 7000) * 100) : 0;
+    const nextIsGolden = ((state.stats.practiceClicks || 0) + 1) % 5 === 0;
+    const clickBonusW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * feverMult * (nextIsGolden ? 3 : 1));
+    const clickBonusD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * feverMult * (nextIsGolden ? 3 : 1));
 
     main.innerHTML = `<div class="view-pad">
       <div class="dojo-hero">
@@ -2160,25 +3523,30 @@
 
       <div class="dojo-fever-wrap">
         <div class="dojo-fever-head">
-          <span>🔥 Fiebre de Estudio (${feverCount}/10)</span>
-          <span>Multiplicador ×${feverMult.toFixed(1)}</span>
+          <span>🔥 Fiebre (${feverCount}/10) · ×${feverMult.toFixed(1)}</span>
+          <span class="dojo-decay-note" id="dojo-fever-sec">${feverCount > 0 ? `${(feverRemain / 1000).toFixed(1)} s` : 'Listo'}</span>
         </div>
         <div class="dojo-fever-track">
-          <div class="dojo-fever-fill" style="width:${feverPct}%"></div>
+          <div class="dojo-fever-fill" id="dojo-fever-fill" style="width:${feverPct}%"></div>
         </div>
       </div>
 
       <div class="practice-btn-wrap" id="practice-wrap">
         <button type="button" class="practice-btn btn-arcade" id="btn-practice">
           <div style="text-align:left">
-            <span>Practicar Pronunciación</span>
-            <span class="practice-sub">Escucha y gana +${clickBonusW} ✦ / +${clickBonusD} ₫ ${feverMult > 1 ? `(¡×${feverMult.toFixed(1)}!)` : ''}</span>
+            <span>Practicar Pronunciación${nextIsGolden ? '<span class="dojo-golden-badge">✨ ×3</span>' : ''}</span>
+            <span class="practice-sub">Escucha y gana +${clickBonusW} ✦ / +${clickBonusD} ₫</span>
           </div>
-          <span style="font-size:24px" aria-hidden="true">🔊</span>
+          <span style="font-size:24px" aria-hidden="true">${nextIsGolden ? '🌟' : '🔊'}</span>
         </button>
       </div>
 
-      ${lastPracticeCard ? `<div class="feedback-card ok" style="margin-bottom:12px">
+      ${dojoQuiz ? `<div class="feedback-card ok" style="margin-bottom:10px;padding:10px">
+        <div class="fb-head"><span class="fb-title">🌟 Bono Rápido ×2: ¿Qué significa «${esc(dojoQuiz.card.vi)}»?</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+          ${dojoQuiz.options.map((op, i) => `<button type="button" class="btn btn-soft btn-sm" data-dojo-quiz="${i}">${esc(op.spoken)}</button>`).join('')}
+        </div>
+      </div>` : lastPracticeCard ? `<div class="feedback-card ok" style="margin-bottom:12px">
         <div class="fb-head">
           <span class="fb-title">Repaso rápido</span>
           <span class="chip chip-gold">${esc(lastPracticeCard.phonetic)}</span>
@@ -2189,7 +3557,7 @@
 
       <div class="stat-summary">
         <div class="stat-box"><span class="stat-num">${state.stats.battlesWon}</span><span class="stat-lbl">Victorias</span></div>
-        <div class="stat-box"><span class="stat-num">${state.stats.correctHits}</span><span class="stat-lbl">Aciertos</span></div>
+        <div class="stat-box"><span class="stat-num">${state.stats.parryCount || 0}</span><span class="stat-lbl">Parrys ⚡</span></div>
         <div class="stat-box"><span class="stat-num">${state.stats.practiceClicks}</span><span class="stat-lbl">Prácticas</span></div>
       </div>
 
@@ -2199,7 +3567,7 @@
           const lvl = state.upgrades[u.id] || 0;
           const cost = getUpgradeCost(u);
           const canBuy = state.dong >= cost;
-          return `<article class="upgrade-card">
+          return `<article class="upgrade-card" id="upg-card-${esc(u.id)}">
             <div class="upg-ico">${u.icon}</div>
             <div class="upg-info">
               <h4 class="upg-name">${esc(u.name)} <span class="chip">Nv.${lvl}</span></h4>
@@ -2219,20 +3587,37 @@
       const card = owned[Math.floor(Math.random() * owned.length)];
       lastPracticeCard = card;
       feverCount = Math.min(10, feverCount + 1);
+      feverExpiresAt = Date.now() + 7000;
       if (feverTimer) clearTimeout(feverTimer);
       feverTimer = setTimeout(() => {
         feverCount = 0;
+        feverExpiresAt = 0;
         if (currentTab === 'dojo') render();
       }, 7000);
 
-      const newMult = getFeverMult();
+      const isGolden = ((state.stats.practiceClicks || 0) + 1) % 5 === 0;
+      const newMult = getFeverMult() * (isGolden ? 3 : 1);
       const gainW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * newMult);
       const gainD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * newMult);
       state.wisdom += gainW;
       state.dong += gainD;
       state.stats.practiceClicks += 1;
-      playSfx(feverCount === 3 || feverCount === 6 || feverCount === 10 ? 'fusionReady' : 'coin');
+      recordQuestProgress('practice', 1);
+
+      if (isGolden) {
+        const others = DATA.CARDS.filter((c) => c.id !== card.id);
+        const wrong = others[Math.floor(Math.random() * others.length)];
+        const opts = Math.random() < 0.5 ? [card, wrong] : [wrong, card];
+        dojoQuiz = { card, options: opts, bonusD: Math.max(20, gainD) };
+        FX.confetti(22);
+        FX.flyCoinsFrom(document.getElementById('btn-practice'), 5);
+        playSfx('fusionReady');
+      } else {
+        dojoQuiz = null;
+        playComboSfx('pick', Math.min(7, feverCount - 1));
+      }
       playNeuralAudio(card.audio, 1.0, null, card.vi);
+      haptic(isGolden ? 20 : 8);
       persist();
       render();
 
@@ -2240,11 +3625,30 @@
       if (wrap) {
         const pop = document.createElement('div');
         pop.className = 'float-coin';
-        pop.textContent = `+${gainW}✦ +${gainD}₫`;
+        pop.textContent = `${isGolden ? '🌟 ' : ''}+${gainW}✦ +${gainD}₫`;
         wrap.appendChild(pop);
         setTimeout(() => pop.remove(), 880);
       }
     };
+
+    main.querySelectorAll('[data-dojo-quiz]').forEach((btn) => {
+      btn.onclick = () => {
+        if (!dojoQuiz) return;
+        const chosen = dojoQuiz.options[Number(btn.dataset.dojoQuiz)];
+        if (chosen && chosen.id === dojoQuiz.card.id) {
+          state.dong += dojoQuiz.bonusD;
+          FX.flyCoinsFrom(btn, 5);
+          playSfx('coinCascade');
+          toast(`🎉 ¡Correcto! Bono extra +${dojoQuiz.bonusD} ₫`);
+        } else {
+          playSfx('error');
+          toast(`Era: «${dojoQuiz.card.spoken}»`);
+        }
+        dojoQuiz = null;
+        persist();
+        render();
+      };
+    });
 
     main.querySelectorAll('[data-buy-upg]').forEach((btn) => {
       btn.onclick = () => {
@@ -2252,11 +3656,15 @@
         const cost = getUpgradeCost(upg);
         if (state.dong < cost) return;
         state.dong -= cost;
+        recordQuestProgress('spend', cost);
         state.upgrades[upg.id] = (state.upgrades[upg.id] || 0) + 1;
         playSfx('coin');
+        haptic(12);
         persist();
         toast(`¡${upg.name} subió a Nivel ${state.upgrades[upg.id]}!`);
         render();
+        const cardEl = document.getElementById(`upg-card-${upg.id}`);
+        if (cardEl) cardEl.classList.add('bump');
       };
     });
   }
@@ -2278,6 +3686,7 @@
     }
 
     state.dong -= pack.cost;
+    recordQuestProgress('spend', pack.cost);
     state.essence += pack.essenceBonus;
     state.stats.packsOpened += 1;
 
@@ -2309,7 +3718,6 @@
     updateHud();
     render();
 
-    // Stage 1: Interactive sealed shaking booster pack
     openModal(`
       <div class="modal-head">
         <div>
@@ -2329,6 +3737,8 @@
 
     document.getElementById('btn-rip-pack').onclick = () => {
       playSfx('packRip');
+      haptic([20, 25]);
+      FX.confetti(30);
       const btn = document.getElementById('btn-rip-pack');
       if (btn) {
         const fl = document.createElement('div');
@@ -2347,22 +3757,24 @@
             <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
           </div>
           <div class="flip-grid">
-            ${pulled.map((p, i) => `
-              <button type="button" class="flip-card" data-flip-idx="${i}" aria-label="Revelar carta ${i + 1}">
+            ${pulled.map((p, i) => {
+              const tierCls = p.card.tier >= 5 ? 'tier-high' : p.card.tier >= 3 ? 'tier-mid' : '';
+              return `<button type="button" class="flip-card" data-flip-idx="${i}" aria-label="Revelar carta ${i + 1}">
                 <div class="flip-card-inner">
                   <div class="flip-face flip-back">
                     <img src="assets/images/card_back.webp" alt="Dorso de carta" />
                   </div>
-                  <div class="flip-face flip-front">
+                  <div class="flip-face flip-front ${tierCls}">
                     <span class="chip ${p.isNew ? 'chip-gold' : p.mergeReadyNow ? 'chip-jade' : ''}" style="font-size:8.5px">${p.isNew ? '¡NUEVA!' : p.mergeReadyNow ? '⬆ ¡LISTA!' : '+1 copia'}</span>
                     <div style="font-family:var(--font-display);font-size:14px;font-weight:800;color:#0e3328;line-height:1.1">${esc(p.card.vi)}</div>
                     <div style="font-size:9.5px;color:#55483a">${esc(p.card.spoken)}</div>
+                    <div style="font-size:8px;color:#6e5f4d">T${p.card.tier} · Ver +</div>
                   </div>
                 </div>
-              </button>
-            `).join('')}
+              </button>`;
+            }).join('')}
           </div>
-          <div style="font-size:11px;color:#55483a;text-align:center;margin-bottom:10px">Bono del sobre: +${pack.essenceBonus} ◈ Esencia · Las copias sirven para fusionar ★</div>
+          <div style="font-size:11px;color:#55483a;text-align:center;margin-bottom:10px">Bono: +${pack.essenceBonus} ◈ · Toca de nuevo una carta para inspeccionarla</div>
           <div style="display:flex;gap:8px">
             <button type="button" class="btn btn-soft btn-sm" id="btn-flip-all" style="flex:1">Voltear todas</button>
             <button type="button" class="btn btn-primary btn-sm" id="btn-pack-done" style="flex:1">Listo</button>
@@ -2372,27 +3784,30 @@
         document.getElementById('btn-close-modal').onclick = closeModal;
         document.getElementById('btn-pack-done').onclick = () => { closeModal(); render(); };
 
-        const revealOne = (idx, speak) => {
+        const revealOne = (idx, speak, inspectIfAlreadyFlipped = false) => {
           const cardEl = document.querySelector(`[data-flip-idx="${idx}"]`);
           const p = pulled[idx];
           if (!flipped[idx]) {
             flipped[idx] = true;
             cardEl?.classList.add('flipped');
-            playSfx('cardFlip');
+            playSfx(p && p.card.tier >= 5 ? 'fusionReady' : 'cardFlip');
+            if (cardEl && cardEl.getBoundingClientRect) {
+              const r = cardEl.getBoundingClientRect();
+              FX.burstGlobal(r.left + r.width / 2, r.top + r.height / 2, p.card.tier >= 5 ? '#ff5d47' : p.card.tier >= 3 ? '#ffcf4d' : '#42e09c', 16);
+            }
+          } else if (inspectIfAlreadyFlipped && p) {
+            showCardModal(p.card.id);
+            return;
           }
-          if (speak && p) {
-            playNeuralAudio(p.card.audio, 1.0, null, p.card.vi);
-          }
+          if (speak && p) playNeuralAudio(p.card.audio, 1.0, null, p.card.vi);
         };
 
         document.querySelectorAll('[data-flip-idx]').forEach((el) => {
-          el.onclick = () => revealOne(Number(el.dataset.flipIdx), true);
+          el.onclick = () => revealOne(Number(el.dataset.flipIdx), true, true);
         });
 
         document.getElementById('btn-flip-all').onclick = () => {
-          pulled.forEach((_, idx) => {
-            setTimeout(() => revealOne(idx, idx === 0), idx * 140);
-          });
+          pulled.forEach((_, idx) => { setTimeout(() => revealOne(idx, idx === 0, false), idx * 140); });
         };
       }, 240);
     };
@@ -2401,12 +3816,22 @@
   function renderPacksView(main) {
     const ownedCount = Object.keys(state.cards).length;
     const unlockedGyms = getUnlockedGymCount();
+    const spinReady = canSpinRoulette();
+    const freeAvail = state.freeSpinDate !== todayKey();
     main.innerHTML = `<div class="view-pad">
       <div class="section-head">
         <div>
           <h2 class="section-title">Tienda &amp; Ajustes</h2>
           <p class="section-sub">Colección: ${ownedCount}/36 cartas · ${state.stats.mergesDone || 0} fusiones ★ · Guardado local</p>
         </div>
+      </div>
+
+      <div class="roulette-banner">
+        <div>
+          <div style="font-family:var(--font-display);font-size:16px;font-weight:800;color:#ffdf6b">🎡 Ruleta de Saigón</div>
+          <div style="font-size:11px;color:#fff0d4">${freeAvail ? '¡Giro diario gratis disponible!' : `Cofre de batalla: ${state.chestCharge || 0}/3 victorias`}</div>
+        </div>
+        <button type="button" class="btn ${spinReady ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-open-roulette">${spinReady ? '¡Girar!' : 'Ver'}</button>
       </div>
 
       <h3 class="section-title" style="font-size:15px;margin:0 0 6px">Sobres de Cartas y Copias</h3>
@@ -2473,38 +3898,57 @@
       </div>
 
       <section class="settings-card">
-        <h3 class="settings-title">Dificultad de Combate</h3>
+        <h3 class="settings-title">Ritmo y Dificultad de Combate</h3>
         <div class="diff-grid">
           ${Object.values(DATA.DIFFICULTIES).map((d) => `
             <button type="button" class="diff-btn ${state.difficulty === d.id ? 'active' : ''}" data-diff="${d.id}">${esc(d.name)}</button>
           `).join('')}
         </div>
-        <p style="margin:4px 0 0;font-size:11.5px;color:#55483a">${esc(DATA.DIFFICULTIES[state.difficulty].desc)}</p>
+        <p style="margin:4px 0 8px;font-size:11.5px;color:#55483a">${esc(DATA.DIFFICULTIES[state.difficulty].desc)}</p>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="btn ${state.fastFlow ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-set-fast" style="flex:1">${state.fastFlow ? '⚡ Modo Rápido ON' : '📖 Modo Estudio ON'}</button>
+          <button type="button" class="btn ${!state.bgmMuted ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-set-bgm" style="flex:1">${!state.bgmMuted ? '🎵 Música ON' : '♪ Música OFF'}</button>
+        </div>
       </section>
 
       <section class="settings-card">
         <h3 class="settings-title">Respaldo de Progreso Local</h3>
-        <p style="margin:0 0 8px;font-size:11.5px;color:#55483a">Todo tu mazo, copias, reliquias, medallas y mejoras se guardan automáticamente en este navegador sin usar cuota externa.</p>
+        <p style="margin:0 0 8px;font-size:11.5px;color:#55483a">Todo tu mazo, estrellas, misiones, reliquias, copias y medallas se guardan en este navegador sin usar cuota externa.</p>
         <div class="save-actions">
           <button type="button" class="btn btn-soft btn-sm" id="btn-export-save">Exportar JSON</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-import-save">Importar JSON</button>
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 4.0 · Combate Vivo</div>
+      <div class="version-stamp">VietCards Dojo · Versión 5.0 · Arcade Dragón</div>
     </div>`;
 
-    main.querySelectorAll('[data-open-pack]').forEach((btn) => {
-      btn.onclick = () => openPack(btn.dataset.openPack);
-    });
+    document.getElementById('btn-open-roulette').onclick = openRouletteModal;
+    document.getElementById('btn-set-fast').onclick = () => {
+      state.fastFlow = !state.fastFlow;
+      persist();
+      toast(state.fastFlow ? '⚡ Modo Rápido activado.' : '📖 Modo Estudio activado.');
+      render();
+    };
+    document.getElementById('btn-set-bgm').onclick = () => {
+      state.bgmMuted = !state.bgmMuted;
+      unlockAudioContext();
+      persist();
+      updateHud();
+      render();
+    };
+
+    main.querySelectorAll('[data-open-pack]').forEach((btn) => { btn.onclick = () => openPack(btn.dataset.openPack); });
 
     main.querySelectorAll('[data-buy-item]').forEach((btn) => {
       btn.onclick = () => {
         const it = DATA.CONSUMABLES.find((x) => x.id === btn.dataset.buyItem);
         if (!it || state.dong < it.cost) return;
         state.dong -= it.cost;
+        recordQuestProgress('spend', it.cost);
         state.items[it.id] = (state.items[it.id] || 0) + 1;
         playSfx('coin');
+        FX.flyCoinsFrom(btn, 3);
         persist();
         toast(`${it.icon} ¡Compraste ${it.name}! (×${state.items[it.id]})`);
         render();
@@ -2520,9 +3964,11 @@
         const cost = getRelicCost(r);
         if (state.dong < cost.dong || state.essence < cost.essence) return;
         state.dong -= cost.dong;
+        recordQuestProgress('spend', cost.dong);
         state.essence -= cost.essence;
         state.relics[r.id] = lvl + 1;
-        playSfx('fusionReady');
+        playSfx('victoryFanfare');
+        FX.confetti(30);
         persist();
         toast(`${r.icon} ¡${r.name} mejorada a Nv.${state.relics[r.id]}!`);
         render();
@@ -2564,7 +4010,7 @@
           <button type="button" class="modal-close" id="btn-close-modal">×</button>
         </div>
         <p style="font-size:12px;margin:0">Pega aquí tu respaldo JSON:</p>
-        <textarea class="io-textarea" id="import-area" placeholder='{"version":2,...}'></textarea>
+        <textarea class="io-textarea" id="import-area" placeholder='{"version":3,...}'></textarea>
         <button type="button" class="btn btn-gold btn-block" id="btn-do-import">Cargar Progreso</button>
       `);
       document.getElementById('btn-close-modal').onclick = closeModal;
@@ -2575,6 +4021,7 @@
           if (!parsed || typeof parsed !== 'object' || !parsed.cards) throw new Error('bad');
           localStorage.setItem(SAVE_KEY, JSON.stringify(parsed));
           state = loadSave();
+          ensureDailyState();
           closeModal();
           toast('¡Progreso restaurado!');
           render();
@@ -2590,7 +4037,7 @@
           <h2 class="modal-vi" style="font-size:20px;color:#96231a">¿Reiniciar Todo?</h2>
           <button type="button" class="modal-close" id="btn-close-modal">×</button>
         </div>
-        <p style="font-size:12.5px;margin:0 0 12px">Se borrarán tus medallas, cartas desbloqueadas, copias, reliquias y mejoras guardadas en este navegador.</p>
+        <p style="font-size:12.5px;margin:0 0 12px">Se borrarán tus medallas, estrellas, misiones, cartas, reliquias y mejoras guardadas en este navegador.</p>
         <div style="display:flex;gap:8px">
           <button type="button" class="btn btn-soft" style="flex:1" id="btn-cancel-reset">Cancelar</button>
           <button type="button" class="btn btn-crimson" style="flex:1" id="btn-confirm-reset">Sí, reiniciar</button>
@@ -2600,10 +4047,14 @@
       document.getElementById('btn-cancel-reset').onclick = closeModal;
       document.getElementById('btn-confirm-reset').onclick = () => {
         stopBattleTicker();
+        FX.detachArena();
+        battleMounted = false;
         state = createDefaultSave();
+        ensureDailyState();
         battle = null;
         labSlots = [];
         labFeedback = null;
+        dojoQuiz = null;
         persist();
         closeModal();
         toast('Partida reiniciada.');
@@ -2612,7 +4063,7 @@
     };
   }
 
-  // ---------------- INCREMENTAL TICK LOOP ----------------
+  // ---------------- INCREMENTAL & LIVE FEVER DECAY LOOPS ----------------
   let tickCount = 0;
   setInterval(() => {
     const rates = computeRates();
@@ -2660,12 +4111,24 @@
     }
   }, 1000);
 
+  // Smooth live Fever decay bar update on Dojo tab
+  setInterval(() => {
+    if (currentTab !== 'dojo' || feverCount <= 0 || !feverExpiresAt) return;
+    const rem = Math.max(0, feverExpiresAt - Date.now());
+    const fill = document.getElementById('dojo-fever-fill');
+    const sec = document.getElementById('dojo-fever-sec');
+    if (fill) fill.style.width = `${Math.min(100, (rem / 7000) * 100).toFixed(1)}%`;
+    if (sec) sec.textContent = `${(rem / 1000).toFixed(1)} s`;
+  }, 100);
+
   // ---------------- BOOTSTRAP ----------------
   function syncAppHeight() {
     const h = window.innerHeight || document.documentElement.clientHeight;
     if (h > 0) {
       document.documentElement.style.setProperty('--app-h', `${h}px`);
     }
+    if (FX.globalCanvas) FX.resizeCanvas(FX.globalCanvas, FX.globalCtx);
+    if (FX.arenaCanvas) FX.resizeCanvas(FX.arenaCanvas, FX.arenaCtx);
   }
   syncAppHeight();
   window.addEventListener('resize', syncAppHeight);
@@ -2694,6 +4157,19 @@
     });
   }
 
+  const globalBgmBtn = document.getElementById('btn-bgm-toggle');
+  if (globalBgmBtn) {
+    globalBgmBtn.addEventListener('click', () => {
+      state.bgmMuted = !state.bgmMuted;
+      unlockAudioContext();
+      persist();
+      updateHud();
+      toast(state.bgmMuted ? '♪ Música ambiental silenciada.' : '🎵 Música pentatónica activada.');
+    });
+  }
+
+  FX.initGlobal();
+  ensureDailyState();
   applyOfflineProgress();
   render();
 

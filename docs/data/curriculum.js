@@ -729,6 +729,14 @@
         { vi: 'dấu', tone: 'sac', literal: 'marca / acento tonal', audio: 'assets/audio/trap_dau_sac.mp3' },
       ],
     },
+    {
+      id: 'trap_to', minGym: 2, prompt: '¿Grande, curioso o atrapar? Escucha el tono:',
+      options: [
+        { vi: 'to', tone: 'ngang', literal: 'grande', audio: 'assets/audio/trap_to_ngang.mp3' },
+        { vi: 'tò', tone: 'huyen', literal: 'curioso (tò mò)', audio: 'assets/audio/trap_to_huyen.mp3' },
+        { vi: 'tó', tone: 'sac', literal: 'atrapar / sintonía aguda', audio: 'assets/audio/trap_to_sac.mp3' },
+      ],
+    },
   ];
 
   // 6 Challenging Vietnamese Professor Gym Leaders (with Mastery Gates, Drop Pools, Live ATB & Taunts)
@@ -736,6 +744,7 @@
     {
       id: 'lan', order: 1, name: 'Cô Lan', title: 'Maestra del Loto', city: 'Hanói',
       badge: 'Medalla Loto', badgeIco: '✿', color: '#1e7f5f',
+      weakType: 'saludos', theme: 'hanoi',
       arena: 'assets/images/arena_hanoi.webp',
       portrait: 'assets/images/prof_lan.webp',
       introAudio: 'assets/audio/prof_lan.mp3',
@@ -754,6 +763,7 @@
     {
       id: 'minh', order: 2, name: 'Thầy Minh', title: 'Chef del Mercado', city: 'Saigón',
       badge: 'Medalla Café', badgeIco: '☕', color: '#b85c1d',
+      weakType: 'comida', theme: 'saigon',
       arena: 'assets/images/arena_hanoi.webp',
       portrait: 'assets/images/prof_minh.webp',
       introAudio: 'assets/audio/prof_minh.mp3',
@@ -772,6 +782,7 @@
     {
       id: 'mai', order: 3, name: 'Cô Mai', title: 'Sabia de las Linternas', city: 'Hội An',
       badge: 'Medalla Linterna', badgeIco: '🏮', color: '#c48a18',
+      weakType: 'modificadores', theme: 'hoian',
       arena: 'assets/images/arena_hoian.webp',
       portrait: 'assets/images/prof_mai.webp',
       introAudio: 'assets/audio/prof_mai.mp3',
@@ -790,6 +801,7 @@
     {
       id: 'hung', order: 4, name: 'Thầy Hùng', title: 'Explorador de la Bahía', city: 'Hạ Long',
       badge: 'Medalla Brújula', badgeIco: '🧭', color: '#21737d',
+      weakType: 'preguntas', theme: 'halong',
       arena: 'assets/images/arena_hoian.webp',
       portrait: 'assets/images/prof_hung.webp',
       introAudio: 'assets/audio/prof_hung.mp3',
@@ -808,6 +820,7 @@
     {
       id: 'linh', order: 5, name: 'Cô Linh', title: 'Erudita Imperial', city: 'Huế',
       badge: 'Medalla Imperial', badgeIco: '♛', color: '#a8282b',
+      weakType: 'verbos', theme: 'hue',
       arena: 'assets/images/arena_imperial.webp',
       portrait: 'assets/images/prof_linh.webp',
       introAudio: 'assets/audio/prof_linh.mp3',
@@ -826,6 +839,7 @@
     {
       id: 'bao', order: 6, name: 'Đại Sư Bảo', title: 'Gran Maestro del Dragón', city: 'Templo de la Literatura',
       badge: 'Medalla Dragón de Jade', badgeIco: '龍', color: '#1b3d6d',
+      weakType: 'pronombres', theme: 'temple',
       arena: 'assets/images/arena_imperial.webp',
       portrait: 'assets/images/prof_bao.webp',
       introAudio: 'assets/audio/prof_bao.mp3',
@@ -915,5 +929,59 @@
     maestro: { id: 'maestro', name: 'Maestro', desc: 'Duelos brutales (+35 % ATK enemigo, +40 % botín).', hpMult: 0.9, enemyAtkMult: 1.35, rewardMult: 1.4 },
   };
 
-  window.VIET_DATA = { TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES };
+  const DAILY_QUEST_POOL = [
+    { id: 'q_win', type: 'win', target: 1, title: 'Gana 1 duelo', desc: 'Vence a cualquier profesor del mapa.', rewardDong: 95, rewardEss: 10 },
+    { id: 'q_streak', type: 'streak4', target: 1, title: 'Racha ×4', desc: 'Encadena 4 aciertos seguidos en combate.', rewardDong: 110, rewardEss: 12 },
+    { id: 'q_fusion', type: 'fusion', target: 2, title: 'Maestro de Fusiones', desc: 'Lanza 2 ataques de frase combinada.', rewardDong: 120, rewardEss: 14 },
+    { id: 'q_practice', type: 'practice', target: 5, title: 'Entreno en el Dojo', desc: 'Practica pronunciación 5 veces.', rewardDong: 80, rewardEss: 8 },
+    { id: 'q_trap', type: 'trap', target: 2, title: 'Oído de Loto', desc: 'Acierta 2 trampas tonales.', rewardDong: 125, rewardEss: 15 },
+    { id: 'q_fast', type: 'fast', target: 3, title: 'Golpe Veloz / Parry', desc: 'Ataca rápido o haz Parry 3 veces.', rewardDong: 115, rewardEss: 12 },
+    { id: 'q_spend', type: 'spend', target: 80, title: 'Cliente de Saigón', desc: 'Gasta 80 ₫ en Tienda o Dojo.', rewardDong: 90, rewardEss: 10 },
+    { id: 'q_wave', type: 'wave', target: 2, title: 'Reto del Dragón', desc: 'Supera 2 oleadas en Torneo del Dragón.', rewardDong: 140, rewardEss: 18 },
+  ];
+
+  const ACHIEVEMENTS = [
+    { id: 'ach_first_win', icon: '🏅', name: 'Primera Victoria', desc: 'Derrota a tu primer profesor.', check: (s) => (s.stats.battlesWon || 0) >= 1, rewardDong: 100, rewardEss: 10 },
+    { id: 'ach_three_star', icon: '🌟', name: 'Perfección Total', desc: 'Consigue 3★ en cualquier Dojo.', check: (s) => Object.values(s.gymStars || {}).some((v) => v >= 3), rewardDong: 160, rewardEss: 20 },
+    { id: 'ach_parry', icon: '⚡', name: 'Reflejos de Jade', desc: 'Haz tu primer ¡PARRY! en combate.', check: (s) => (s.stats.parryCount || 0) >= 1, rewardDong: 120, rewardEss: 15 },
+    { id: 'ach_dragon', icon: '🐉', name: 'Aliento del Dragón', desc: 'Desata el Modo Dragón manualmente.', check: (s) => (s.stats.dragonUnleashed || 0) >= 1, rewardDong: 140, rewardEss: 18 },
+    { id: 'ach_merge', icon: '✨', name: 'Primera Evolución', desc: 'Fusiona copias para crear una carta ★2.', check: (s) => (s.stats.mergesDone || 0) >= 1, rewardDong: 150, rewardEss: 16 },
+    { id: 'ach_recipes5', icon: '📖', name: 'Calígrafo', desc: 'Descubre 5 frases en el Grimorio.', check: (s) => (s.discoveredRecipes || []).length >= 5, rewardDong: 180, rewardEss: 20 },
+    { id: 'ach_cards20', icon: '🃏', name: 'Coleccionista', desc: 'Consigue 20 cartas propias.', check: (s) => Object.keys(s.cards || {}).length >= 20, rewardDong: 240, rewardEss: 28 },
+    { id: 'ach_traps5', icon: '🎧', name: 'Oído Maestro', desc: 'Acierta 5 trampas tonales.', check: (s) => (s.stats.trapsHit || 0) >= 5, rewardDong: 180, rewardEss: 22 },
+    { id: 'ach_endless5', icon: '🔥', name: 'Campeón del Torneo', desc: 'Alcanza la oleada 5 en Torneo del Dragón.', check: (s) => (s.endless && s.endless.bestWave || 0) >= 5, rewardDong: 260, rewardEss: 30 },
+    { id: 'ach_all_badges', icon: '👑', name: 'Gran Maestro', desc: 'Obtén las 6 medallas de Vietnam.', check: (s) => (s.badges || []).length >= 6, rewardDong: 500, rewardEss: 60 },
+  ];
+
+  const STAR_MILESTONES = [
+    { stars: 3, rewardDong: 140, rewardEss: 16, items: { coffee: 1 }, label: '+140₫ · +16◈ · ☕×1' },
+    { stars: 6, rewardDong: 220, rewardEss: 26, items: { freeze: 1, chili: 1 }, label: '+220₫ · +26◈ · 🧊×1 🔥×1' },
+    { stars: 9, rewardDong: 340, rewardEss: 38, copies: 2, label: '+340₫ · +38◈ · +2 copias' },
+    { stars: 12, rewardDong: 480, rewardEss: 52, items: { lantern: 2 }, label: '+480₫ · +52◈ · 🏮×2' },
+    { stars: 15, rewardDong: 660, rewardEss: 72, copies: 3, label: '+660₫ · +72◈ · +3 copias' },
+    { stars: 18, rewardDong: 1000, rewardEss: 120, copies: 5, label: '+1000₫ · +120◈ · +5 copias' },
+  ];
+
+  const ROULETTE_REWARDS = [
+    { id: 'r_dong1', label: '+90 ₫', color: '#1e7f5f', dong: 90 },
+    { id: 'r_ess1', label: '+18 ◈', color: '#b85c1d', essence: 18 },
+    { id: 'r_pack1', label: '☕+🧊', color: '#21737d', items: { coffee: 1, freeze: 1 } },
+    { id: 'r_copies', label: '+2 Cop.', color: '#a8282b', copies: 2 },
+    { id: 'r_pack2', label: '🔥+🏮', color: '#c48a18', items: { chili: 1, lantern: 1 } },
+    { id: 'r_jackpot', label: '+220 ₫', color: '#1b3d6d', dong: 220, essence: 10 },
+  ];
+
+  const ENDLESS_BLESSINGS = [
+    { id: 'b_fusion', icon: '🔥', name: 'Furia de Frases', desc: '+25 % daño en fusiones durante todo el torneo.' },
+    { id: 'b_slow', icon: '⏳', name: 'Calma de Loto', desc: '+3 s de margen en la barra ATB rival.' },
+    { id: 'b_heal', icon: '🍵', name: 'Té Imperial', desc: 'Cura 40 % de tu HP máximo ahora mismo.' },
+    { id: 'b_gold', icon: '🪙', name: 'Bolsa de Saigón', desc: '+50 % monedas (₫) por cada golpe.' },
+    { id: 'b_items', icon: '🎒', name: 'Provisiones', desc: 'Recibe +1 Chile 🔥 y +1 Hielo 🧊 gratis.' },
+    { id: 'b_od', icon: '🐉', name: 'Corazón Dragón', desc: 'Overdrive carga un 50 % más rápido.' },
+  ];
+
+  window.VIET_DATA = {
+    TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES,
+    DAILY_QUEST_POOL, ACHIEVEMENTS, STAR_MILESTONES, ROULETTE_REWARDS, ENDLESS_BLESSINGS,
+  };
 })();

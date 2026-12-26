@@ -2237,7 +2237,7 @@
     const turnRef = battle.turn;
     if (pickRecipe) {
       const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
-      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
+      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
       battle.mission = { kind: 'recipe', recipe, audioOnly };
       if (audioOnly) {
         setTimeout(() => {
@@ -2249,7 +2249,7 @@
     } else {
       const cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
       const card = cands[Math.floor(Math.random() * cands.length)] || DATA.CARDS[0];
-      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.6;
+      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.6;
       battle.mission = { kind: 'word', card, audioOnly };
       if (audioOnly) {
         setTimeout(() => {
@@ -2722,12 +2722,13 @@
   }
 
   function buildClashStep(gym, forceSpecialStep = 0) {
+    const isNoAids = !!battle.noAids;
     const focusList = Array.isArray(gym.focusTraps) ? gym.focusTraps.map((id) => TRAPS_MAP[id]).filter(Boolean) : [];
     const eligibleTraps = focusList.length
       ? focusList
       : DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order || 2) : (gym.order || 1)));
     const trapChance = focusList.length ? Math.max(0.55, gym.trapRate || 0.55) : 0.55;
-    const useTrap = gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < trapChance);
+    const useTrap = !isNoAids && gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < trapChance);
 
     if (useTrap) {
       const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
@@ -2750,15 +2751,36 @@
       };
     }
 
-    // Ear duel clash using existing CARDS audio
+    // Ear duel clash (or inverse ES→VI text-only clash in noAids battles)
     const pool = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
     const shuffled = [...pool].sort(() => Math.random() - 0.5);
     const picks = shuffled.slice(0, Math.min(3, shuffled.length));
     const answerIdx = Math.floor(Math.random() * picks.length);
     const answer = picks[answerIdx];
-    const hideEs = state.difficulty === 'maestro' || !!battle.noAids;
+    if (isNoAids) {
+      return {
+        kind: 'ear',
+        textOnly: true,
+        prompt: `¿Cómo se dice «${answer.spoken}»?`,
+        audio: '',
+        fallbackVi: answer.vi,
+        answerIdx,
+        answer,
+        options: picks.map((c) => ({
+          id: c.id,
+          label: c.vi,
+          sub: '',
+          tone: c.tones[0] || 'ngang',
+          audio: c.audio,
+          es: c.spoken,
+          vi: c.vi,
+        })),
+      };
+    }
+    const hideEs = state.difficulty === 'maestro';
     return {
       kind: 'ear',
+      textOnly: false,
       prompt: hideEs ? '¡Escucha y elige la palabra vietnamita!' : '¡Choque de Oído! ¿Qué dijo el profesor?',
       audio: answer.audio,
       fallbackVi: answer.vi,
@@ -2815,7 +2837,7 @@
     animateSpriteLunge('enemy-sprite', false);
     FX.startClash(0.52);
     startClashHum();
-    playNeuralAudio(stepData.audio, 1.0, null, stepData.fallbackVi);
+    if (stepData.audio) playNeuralAudio(stepData.audio, 1.0, null, stepData.fallbackVi);
     patchBattleUI();
   }
 
@@ -2854,7 +2876,7 @@
         };
         toast('⚡ ¡1.º golpe desviado! ¡Resiste el 2.º!');
         startClashHum();
-        playNeuralAudio(nextStep.audio, 1.0, null, nextStep.fallbackVi);
+        if (nextStep.audio) playNeuralAudio(nextStep.audio, 1.0, null, nextStep.fallbackVi);
         patchBattleUI();
         return;
       }
@@ -3606,7 +3628,7 @@
           </div>
           <div class="boss-drawer-sub">${esc(sel.enc.city)} · ATB ${sel.enc.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
           <div class="boss-drawer-lore">${sel.st.kind === 'gym'
-            ? 'Prueba mixta final: combina vocabulario, frases y el tema delicado del submapa sin ayudas.'
+            ? 'Prueba mixta inversa (ES→VI) sin ayudas ni audio: lee tu intención en español y forma el vietnamita con cartas en blanco.'
             : sel.st.kind === 'specialist'
               ? esc((sel.enc.specialty && sel.enc.specialty.tip) || 'Domina el tema delicado de la región.')
               : 'Entrenamiento previo con ilustraciones y ayudas para dominar el vocabulario de la región.'}</div>
@@ -3642,7 +3664,7 @@
           <span class="chip chip-gold">🏆 ${clearedCount}/6</span>
         </div>
         <h2 class="league-title">Liga Dragón · Giải Đấu Rồng Việt</h2>
-        <p class="league-sub">Los 6 líderes regionales potenciados (HP ×1.65+, ATK ×1.3, Escudo y 2 Fases). <strong>Todas las batallas son Sin Ayudas</strong>: cartas rústicas en blanco sin dibujos y revelación completa al confirmar el ataque.</p>
+        <p class="league-sub">Los 6 líderes regionales potenciados (HP ×1.65+, ATK ×1.3, Escudo y 2 Fases). <strong>Todas las batallas son Sin Ayudas (ES→VI)</strong>: sin audio ni dibujos, lees tu intención en español y formas el vietnamita; la revelación completa aparece al confirmar el ataque.</p>
         ${state.leagueChampion ? '<div class="league-crown-badge">👑 ¡CAMPEÓN DE LA LIGA DRAGÓN!</div>' : !unlocked ? `<div class="league-lock-note">🔒 Consigue las 6 medallas regionales para desbloquear la Liga (${state.badges.length}/6).</div>` : ''}
       </div>
 
@@ -4344,9 +4366,9 @@
 
       promptSlot.innerHTML = `<div class="prompt-card clash-alert">
         <div class="prompt-header">
-          <span class="prompt-type-lbl">⚔ CHOQUE ${cl.totalSteps > 1 ? `(${cl.step}/${cl.totalSteps}) · ` : ''}${cl.kind === 'trap' ? 'TONOS' : 'OÍDO'}</span>
+          <span class="prompt-type-lbl">⚔ CHOQUE ${cl.totalSteps > 1 ? `(${cl.step}/${cl.totalSteps}) · ` : ''}${cl.kind === 'trap' ? 'TONOS' : cl.textOnly ? '🇪🇸→🇻🇳 INVERSO' : 'OÍDO'}</span>
           <div class="prompt-inline-audio">
-            <button type="button" class="audio-btn" id="btn-clash-replay" ${cl.replayUsed ? 'disabled' : ''}>${cl.replayUsed ? '↺ Usado' : '▶ +1.2s'}</button>
+            ${cl.audio ? `<button type="button" class="audio-btn" id="btn-clash-replay" ${cl.replayUsed ? 'disabled' : ''}>${cl.replayUsed ? '↺ Usado' : '▶ +1.2s'}</button>` : ''}
           </div>
         </div>
         <div class="clash-meter"><div class="clash-meter-fill" id="clash-meter-fill" style="width:100%"></div></div>
@@ -4388,30 +4410,40 @@
     let promptAudio = '';
     let promptFallback = '';
     if (m && m.kind === 'recipe' && m.recipe) {
-      const blind = m.audioOnly || !!battle.noAids;
-      promptLabel = blind ? `🎧 SIN AYUDAS (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
-      promptText = blind ? 'Escucha y forma la frase vietnamita:' : `«${m.recipe.spoken}»`;
-      promptAudio = m.recipe.audio;
+      if (battle.noAids) {
+        promptLabel = `🇪🇸→🇻🇳 INTENCIÓN (${m.recipe.cards.length}) · ×1.75`;
+        promptText = `Di en vietnamita: «${m.recipe.spoken}»`;
+        promptAudio = '';
+      } else {
+        promptLabel = m.audioOnly ? `🎧 SIN AYUDAS (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
+        promptText = m.audioOnly ? 'Escucha y forma la frase vietnamita:' : `«${m.recipe.spoken}»`;
+        promptAudio = m.recipe.audio;
+      }
       promptFallback = m.recipe.vi;
     } else if (m && m.kind === 'word' && m.card) {
-      const blind = m.audioOnly || !!battle.noAids;
-      promptLabel = blind ? '🎧 SIN AYUDAS · ×1.6' : '📜 OBJETIVO · ×1.6';
-      promptText = blind ? 'Escucha y juega la carta exacta:' : `Golpea con «${m.card.spoken}»`;
-      promptAudio = m.card.audio;
+      if (battle.noAids) {
+        promptLabel = '🇪🇸→🇻🇳 INTENCIÓN · ×1.6';
+        promptText = `Di en vietnamita: «${m.card.spoken}»`;
+        promptAudio = '';
+      } else {
+        promptLabel = m.audioOnly ? '🎧 SIN AYUDAS · ×1.6' : '📜 OBJETIVO · ×1.6';
+        promptText = m.audioOnly ? 'Escucha y juega la carta exacta:' : `Golpea con «${m.card.spoken}»`;
+        promptAudio = m.card.audio;
+      }
       promptFallback = m.card.vi;
     }
 
     const specBannerHtml = gym.specialty
       ? `<div class="specialty-banner"><strong>${esc(gym.specialty.tag)}</strong> · ${esc(gym.specialty.tip)}</div>`
       : '';
-    promptSlot.innerHTML = `${specBannerHtml}<div class="prompt-card">
+    promptSlot.innerHTML = `${specBannerHtml}<div class="prompt-card ${battle.noAids ? 'inverse-intent' : ''}">
       <div class="prompt-header">
         <span class="prompt-type-lbl">${promptLabel}</span>
         <div class="prompt-inline-audio">
           ${promptAudio ? '<button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button><button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Lento 0.72x">🐢</button>' : ''}
         </div>
       </div>
-      <p class="prompt-target ${m && m.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
+      <p class="prompt-target ${m && m.audioOnly && !battle.noAids ? 'masked' : ''}">${esc(promptText)}</p>
     </div>`;
     const pa = document.getElementById('btn-prompt-audio');
     const ps = document.getElementById('btn-prompt-slow');
@@ -4499,7 +4531,7 @@
           else playComboSfx('pick', battle.slots.length - 1);
           haptic(10);
           const card = CARDS_MAP[cid];
-          if (card) playNeuralAudio(card.audio, 1.0, null, card.vi);
+          if (card && !battle.noAids) playNeuralAudio(card.audio, 1.0, null, card.vi);
           patchBattleUI();
         } else {
           FX.animateEl(btn, [{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 160 });
@@ -6021,7 +6053,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 8.2 · Especialistas, Jefes Mixtos &amp; Torneo Visitado</div>
+      <div class="version-stamp">VietCards Dojo · Versión 8.3 · Modo Inverso ES→VI</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

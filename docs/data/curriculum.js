@@ -1756,6 +1756,7 @@
           introAudio: 'assets/audio/spec_spec_tones_hanoi.mp3',
           introSpeech: [{ vi: 'Một dấu sai', es: 'un acento mal' }, { vi: 'là đổi nghĩa!', es: 'cambia todo' }, { vi: 'Nghe kỹ nhé!', es: '¡escucha bien!' }],
           specialty: { tag: '🎵 Tonos: Ngang / Huyền / Sắc', tip: 'Entrena pares mínimos: ba/bà/bá, ma/má/mà y tơ/tờ/tớ.', bonusTones: ['huyen', 'sac'] },
+          themeRule: { kind: 'tones_basic', label: 'Tonos Huyền / Sắc', tip: 'Usa palabras con tono Huyền (à) o Sắc (á)' },
           focusTraps: ['trap_ba', 'trap_ma', 'trap_to'],
           hp: 198, enemyAtk: 15, shield: false, hideHints: false, noAids: false, audioOnlyRate: 0.25, trapRate: 0.92,
           postureMax: 3, clashSec: 4.5, dominantTone: 'huyen', phase2: false, atbSec: 15.2,
@@ -1816,13 +1817,14 @@
           introAudio: 'assets/audio/spec_spec_vowels_saigon.mp3',
           introSpeech: [{ vi: 'Phở hay phố?', es: '¿sopa o calle?' }, { vi: 'Ăn hay an?', es: '¿comer o paz?' }, { vi: 'Nghe thật kỹ!', es: '¡escucha bien!' }],
           specialty: { tag: '🔤 Vocales Trampa: ơ / ư / ă / ô', tip: 'Distingue vocales con cuerno y breve en phở/phố/phó, tư/tu/từ y ăn/ân/an.', bonusTones: ['hoi', 'sac'] },
+          themeRule: { kind: 'vowels', label: 'Vocales ơ / ư / ă / â / ô', tip: 'Busca vocales con cuerno o breve (ơ, ư, ă, â, ô)' },
           focusTraps: ['trap_o_vs_o_horn', 'trap_a_vs_a_breve', 'trap_u_vs_u_horn'],
           hp: 350, enemyAtk: 23, shield: false, hideHints: false, noAids: false, audioOnlyRate: 0.3, trapRate: 0.92,
           postureMax: 4, clashSec: 3.9, dominantTone: 'hoi', phase2: false, atbSec: 13.8,
           taunts: [[{ vi: 'Không phải "fo"!', es: '¡no es "fo"!' }], [{ vi: 'Ăn hay an?', es: '¿comer o paz?' }]],
           dropPool: ['pho', 'an', 'uong', 'muon', 'banh_mi', 'sua_da', 'nam', 'sau', 'it'],
-          allowedCards: ['pho', 'an', 'uong', 'muon', 'banh_mi', 'sua_da', 'ca_phe', 'nam', 'sau', 'it', 'nong', 'lanh', 'cho_toi', 'ba'],
-          allowedRecipes: ['ca_phe_sua_da', 'toi_muon_an', 'toi_muon_uong', 'cho_toi_ba_ca_phe'],
+          allowedCards: ['pho', 'an', 'uong', 'muon', 'sua_da', 'muoi', 'nam', 'nuoc', 'cam_on', 'mot', 'bon', 'tot', 'rat', 'lon', 'cho_toi', 'cho'],
+          allowedRecipes: ['ca_phe_sua_da', 'toi_muon_an', 'toi_muon_uong', 'rat_tot', 'rat_lon'],
           rewardWisdom: 152, rewardDong: 186, rewardEssence: 19,
         },
         { id: 'minh', kind: 'gym', order: 4, regionId: 'minh', gymRef: 'minh', noAids: true, mixed: true },
@@ -1876,6 +1878,7 @@
           introAudio: 'assets/audio/spec_spec_market_hoian.mp3',
           introSpeech: [{ vi: 'Bạn và bán', es: 'amigo y vender' }, { vi: 'khác nhau!', es: '¡son distintos!' }, { vi: 'Đừng nhầm nhé!', es: '¡no confundas!' }],
           specialty: { tag: '⚖️ Pares Mínimos: bạn / bán / bàn', tip: 'Distingue palabras casi idénticas de compra y calle: bạn/bán/bàn, cá/cà/ca y đá/đã/đả.', bonusTones: ['sac', 'nang'] },
+          themeRule: { kind: 'market_pairs', label: 'Mercado: bạn/bán/bàn', tip: 'Domina palabras de compra y tonos Sắc / Nặng' },
           focusTraps: ['trap_ban', 'trap_ca', 'trap_da'],
           hp: 525, enemyAtk: 30, shield: true, hideHints: false, noAids: false, audioOnlyRate: 0.34, trapRate: 0.92,
           postureMax: 4, clashSec: 3.6, dominantTone: 'sac', phase2: false, atbSec: 12.8,
@@ -1936,12 +1939,13 @@
           introAudio: 'assets/audio/spec_spec_dd_halong.mp3',
           introSpeech: [{ vi: 'Đi, dì hay gì?', es: '¿ir, tía o qué?' }, { vi: 'Nghe rõ', es: 'escucha claro' }, { vi: 'đ và d nhé!', es: 'la đ y la d' }],
           specialty: { tag: '🧭 Consonantes: Đ dura vs D / Gi', tip: 'Aprende a distinguir đ dura (đi, đường) de d/gi suaves (dì, gì, dâu/dầu).', bonusTones: ['huyen', 'ngang'] },
+          themeRule: { kind: 'dd_consonants', label: 'Đ dura vs D / Gi', tip: 'Distingue đ (đi, đâu, đẹp) de d / gi' },
           focusTraps: ['trap_d_vs_dd', 'trap_dau', 'trap_ban_reg'],
           hp: 750, enemyAtk: 36, shield: true, hideHints: false, noAids: false, audioOnlyRate: 0.38, trapRate: 0.92,
           postureMax: 5, clashSec: 3.4, dominantTone: 'huyen', phase2: false, atbSec: 11.8,
           taunts: [[{ vi: 'Đ hay D?', es: '¿đ dura o d suave?' }], [{ vi: 'Nhà hay nhã?', es: '¿casa o elegante?' }]],
           dropPool: ['di', 'nha', 'cho', 'gan', 'xa', 'ngay_mai', 'chin', 'muoi'],
-          allowedCards: ['di', 'thang', 'nha', 'cho', 'gan', 'xa', 'ngay_mai', 'o_dau', 're_phai', 'chin', 'muoi', 'pho', 'nong', 'rat', 'ngon'],
+          allowedCards: ['di', 'o_dau', 'sua_da', 'dat', 'dep', 'duoc', 'ten_la_gi', 'ngay_mai', 're_phai', 'nha', 'cho', 'gan'],
           allowedRecipes: ['nha_gan', 'cho_xa', 'di_thang', 'ngay_mai_di_cho', 'pho_nong_rat_ngon'],
           rewardWisdom: 445, rewardDong: 510, rewardEssence: 48,
         },
@@ -1996,12 +2000,13 @@
           introAudio: 'assets/audio/spec_spec_hoinga_hue.mp3',
           introSpeech: [{ vi: 'Hỏi, ngã, nặng!', es: '¡los 3 tonos duros!' }, { vi: 'Thử thách', es: 'la prueba' }, { vi: 'khó nhất!', es: 'más difícil' }],
           specialty: { tag: '⚡ Tonos Quebrados: Hỏi / Ngã / Nặng', tip: 'Domina la pausa glotal de Ngã frente a Hỏi y el corte seco de Nặng (của/cũ/cụ, mả/mạ).', bonusTones: ['hoi', 'nga', 'nang'] },
+          themeRule: { kind: 'hoi_nga', label: 'Hỏi / Ngã / Nặng', tip: 'Usa tonos quebrados (ả, ã, ạ)' },
           focusTraps: ['trap_hoi_vs_nga', 'trap_ma2', 'trap_mo', 'trap_co'],
           hp: 1030, enemyAtk: 44, shield: true, hideHints: false, noAids: false, audioOnlyRate: 0.42, trapRate: 0.92,
           postureMax: 6, clashSec: 3.05, dominantTone: 'nga', phase2: true, atbSec: 10.6,
           taunts: [[{ vi: 'Của hay cũ?', es: '¿de o viejo?' }], [{ vi: 'Ngắt giọng!', es: '¡pausa glotal!' }]],
           dropPool: ['nhanh', 'cham', 'tram', 'thich', 'xin_loi', 'hieu', 'nhe', 'duoc'],
-          allowedCards: ['xin_loi', 'toi', 'khong', 'hieu', 'thich', 'an', 'pho', 'cho_toi', 'mot', 'nhe', 'nhanh', 'cham', 'di', 'muoi', 'banh_mi', 'duoc'],
+          allowedCards: ['xin_loi', 'hieu', 'pho', 'sua_da', 'cam_on', 'thang', 'o_dau', 're_phai', 'nho', 're', 'bay', 'mot', 'cham', 'duoc', 'thich', 'an'],
           allowedRecipes: ['xin_loi_toi_khong_hieu', 'toi_thich_an_pho', 'cho_toi_mot_pho_nhe', 'di_nhanh', 'di_cham'],
           rewardWisdom: 730, rewardDong: 790, rewardEssence: 76,
         },
@@ -2056,6 +2061,7 @@
           introAudio: 'assets/audio/spec_spec_sixtones_bao.mp3',
           introSpeech: [{ vi: 'Sáu thanh điệu', es: 'los 6 tonos' }, { vi: 'hòa quyện!', es: '¡se unen!' }, { vi: 'Chứng minh đi!', es: '¡demuéstralo!' }],
           specialty: { tag: '🐉 Los 6 Tonos Maestros', tip: 'Todos los contrastes delicados reunidos: tonos, vocales con cuerno y đ vs d/gi.', bonusTones: ['nga', 'nang', 'hoi'] },
+          themeRule: { kind: 'six_tones', label: 'Ruleta 6 Tonos', tip: 'Cumple el tono objetivo que rota en cada turno' },
           focusTraps: ['trap_ma', 'trap_ma2', 'trap_hoi_vs_nga', 'trap_d_vs_dd', 'trap_o_vs_o_horn', 'trap_dau'],
           hp: 1450, enemyAtk: 53, shield: true, hideHints: false, noAids: false, audioOnlyRate: 0.46, trapRate: 0.92,
           postureMax: 6, clashSec: 2.85, dominantTone: 'nga', phase2: true, atbSec: 9.6,
@@ -2336,10 +2342,37 @@
     };
   }
 
+
+  // ============================================================
+  // v10.0 — CARTAS POTENCIADORAS DE BARAJA (JUGADOR + ENEMIGOS)
+  // ============================================================
+  const DECK_BOOSTERS = [
+    { id: 'bst_lotus_tea', name: 'Té de Loto', viName: 'Trà Sen', regionId: 'lan', type: 'saludos', rarity: 'common', icon: '🍵', color: '#289c70', shortEff: '+18% HP · Limpia 😵', playerDesc: 'Cura +18% HP máx y limpia Confusión (+5%/nv).', enemyDesc: 'El rival recupera +8% HP máx.' },
+    { id: 'bst_jade_bell', name: 'Campana de Tonos', viName: 'Chuông Thanh', regionId: 'lan', type: 'saludos', rarity: 'rare', icon: '🔔', color: '#d49a2a', shortEff: 'Pista + -1 Postura', playerDesc: 'Revela la 1.ª carta correcta y resta -1 Postura.', enemyDesc: 'Activa una Trampa Tonal sin reloj.' },
+    { id: 'bst_phin_surge', name: 'Expreso Phin', viName: 'Cà Phê Phin', regionId: 'minh', type: 'comida', rarity: 'common', icon: '☕', color: '#9c5a24', shortEff: '+2 ⚡ Energía', playerDesc: 'Ganas +2⚡ de energía este turno.', enemyDesc: 'Añade +1 carta extra al turno rival.' },
+    { id: 'bst_street_chili', name: 'Chile Callejero', viName: 'Ớt Sài Gòn', regionId: 'minh', type: 'comida', rarity: 'rare', icon: '🌶️', color: '#cf3426', shortEff: 'Próx. ×1.45 · Rompe', playerDesc: 'Tu próximo ataque hace ×1.45 y perfora escudo.', enemyDesc: 'El próximo golpe rival pega ×1.35.' },
+    { id: 'bst_lantern_veil', name: 'Velo de Linterna', viName: 'Màn Đèn Lồng', regionId: 'mai', type: 'modificadores', rarity: 'rare', icon: '🏮', color: '#c96b1f', shortEff: '-45% daño rival 1T', playerDesc: 'Reduce un 45% el daño recibido este Turno Rival.', enemyDesc: 'Escudo rival -35% daño durante 1 turno.' },
+    { id: 'bst_silk_swap', name: 'Regateo de Seda', viName: 'Mặc Cả', regionId: 'mai', type: 'preguntas', rarity: 'common', icon: '🧣', color: '#2e7ea6', shortEff: 'Renueva + 15₫', playerDesc: 'Renueva tu mano gratis garantizando frase + 15₫.', enemyDesc: 'Cambia 1 fallo ✕ por acierto ✓.' },
+    { id: 'bst_bay_compass', name: 'Brújula de Bahía', viName: 'La Bàn Vịnh', regionId: 'hung', type: 'preguntas', rarity: 'rare', icon: '🧭', color: '#1a8899', shortEff: '+1 cara dados', playerDesc: 'Tu próxima tirada suma +1 a cada dado y evita 1-1-1.', enemyDesc: 'El rival obtiene Dados Cargados este turno.' },
+    { id: 'bst_hue_iron', name: 'Sello de Huế', viName: 'Ấn Kinh Thành', regionId: 'linh', type: 'verbos', rarity: 'epic', icon: '⚔️', color: '#8234a8', shortEff: '+35% · -2 Postura', playerDesc: 'Próximo ataque +35% daño y -2 Postura (anula Bronce).', enemyDesc: 'Ignora el 50% de tu Guardia este turno.' },
+    { id: 'bst_imperial_ward', name: 'Manto Imperial', viName: 'Long Bào', regionId: 'linh', type: 'verbos', rarity: 'epic', icon: '🛡️', color: '#4650b8', shortEff: 'Anula Caos/6-6-6', playerDesc: 'Bloquea 100% del próximo Dado del Caos o 6-6-6.', enemyDesc: 'Rival inmune a 6-6-6 y 1-1-1 este turno.' },
+    { id: 'bst_dragon_seal', name: 'Sello del Dragón', viName: 'Long Ấn', regionId: 'bao', type: 'pronombres', rarity: 'legendary', icon: '🐉', color: '#d6981c', shortEff: '+40% OD · Reroll', playerDesc: '+40% Overdrive, reroll del dado más bajo y +25% en fusión de 4 cartas.', enemyDesc: '+20% poder de dados rival y +1 carga.' },
+  ];
+
+  const ENEMY_BOOSTER_POOLS = {
+    lan: ['bst_lotus_tea', 'bst_jade_bell'],
+    minh: ['bst_phin_surge', 'bst_street_chili'],
+    mai: ['bst_lantern_veil', 'bst_silk_swap'],
+    hung: ['bst_bay_compass', 'bst_lantern_veil'],
+    linh: ['bst_hue_iron', 'bst_imperial_ward'],
+    bao: ['bst_dragon_seal', 'bst_hue_iron', 'bst_imperial_ward'],
+  };
+
   window.VIET_DATA = {
     TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, SUBMAPS, LEAGUE_BOSSES, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES,
     DAILY_QUEST_POOL, ACHIEVEMENTS, STAR_MILESTONES, ROULETTE_REWARDS, ENDLESS_BLESSINGS,
     GACHA_CONFIG, HEROES, COSMETICS, RECIPE_TIERS, MATERIALS, FORGE_RECIPES, CARD_FORGE_TIERS,
     CHAOS_DIE_EFFECTS, DICE_TYPES, DICE_SLOT_COSTS, DICE_COMBOS, ENEMY_POTENTIALS, ENEMY_DICE_LOADOUTS, getEndlessWaveConfig,
+    DECK_BOOSTERS, ENEMY_BOOSTER_POOLS,
   };
 })();

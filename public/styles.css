@@ -8380,3 +8380,341 @@ button:active {
   .die-cube.die-chaos-big { width: 44px; height: 44px; }
   .dice-stage-card { padding: 5px 10px; }
 }
+
+/* ============================================================
+   v10.0 — BALATRO × MAGIC BATTLE UI, TURNS, BOOSTERS & THEMES
+   ============================================================ */
+
+/* Balatro Live Score Equation Pill */
+.fusion-tray.balatro-dock {
+  background: linear-gradient(180deg, #27180c 0%, #170d06 100%) !important;
+  border: 2.5px solid #c9943e !important;
+  box-shadow: inset 0 1px 0 rgba(255, 224, 146, 0.28), 0 6px 14px rgba(0, 0, 0, 0.45) !important;
+}
+
+.fusion-tray.balatro-dock.fusion-ready {
+  border-color: #38e6b4 !important;
+  box-shadow: 0 0 16px rgba(56, 230, 180, 0.55), inset 0 0 0 1px rgba(180, 255, 230, 0.35) !important;
+}
+
+.balatro-calc {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.bc-kind {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #f4dfad;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.bc-chips {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #1b6ea8 0%, #124972 100%);
+  border: 1.5px solid #75c6ff;
+  color: #f0f9ff;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 0 #0a2a42;
+}
+
+.bc-x {
+  font-size: 12px;
+  font-weight: 900;
+  color: #ffd24c;
+  line-height: 1;
+}
+
+.bc-mult {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #b82920 0%, #7f1712 100%);
+  border: 1.5px solid #ff9282;
+  color: #fff4f2;
+  font-size: 11px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 0 #4d0a07;
+}
+
+.bc-mult.is-hot {
+  background: linear-gradient(180deg, #e07c12 0%, #a84208 100%);
+  border-color: #ffe07a;
+  color: #fffbeb;
+  animation: balatroMultPulse 0.9s ease-in-out infinite;
+}
+
+.bc-mult.is-chaos {
+  background: linear-gradient(180deg, #8b136c 0%, #4f093d 100%);
+  border-color: #ff8de2;
+  color: #fff0fc;
+}
+
+@keyframes balatroMultPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.06); }
+}
+
+/* Magic-style Runic Tray Slots */
+.tray-slot.mtg-slot {
+  background: linear-gradient(180deg, rgba(16, 10, 5, 0.78) 0%, rgba(30, 18, 8, 0.7) 100%);
+  border: 1.5px dashed rgba(217, 168, 72, 0.5);
+  color: rgba(235, 206, 146, 0.55);
+  font-weight: 800;
+  gap: 3px;
+}
+
+.tray-slot.mtg-slot.filled {
+  background: linear-gradient(180deg, #fff5dc 0%, #ead29e 100%);
+  border: 2px solid #d9a036;
+  color: #261405;
+  box-shadow: 0 2px 0 #6e4610, 0 3px 8px rgba(0, 0, 0, 0.35);
+}
+
+.slot-tone-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25);
+}
+
+/* 3D Tactile Balatro Buttons */
+.tactical-actions .btn-3d {
+  border-bottom-width: 3.5px !important;
+  font-weight: 800 !important;
+  letter-spacing: 0.01em;
+  transition: transform 0.08s ease, box-shadow 0.08s ease;
+}
+
+.tactical-actions .btn-3d:active:not(:disabled) {
+  transform: translateY(2px);
+  border-bottom-width: 1.5px !important;
+}
+
+/* Selected Card Elevation (Balatro feel) */
+.hand-grid.tactical-6 .v-card.tcg-card.selected {
+  transform: translateY(-5px) scale(1.03);
+  border-color: #ffd24c !important;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.55), 0 0 0 2px #ffd24c, 0 0 14px rgba(255, 210, 76, 0.5) !important;
+  z-index: 4;
+}
+
+/* Discrete power gem on No-Aids Magic parchment cards (zero translation spoiler!) */
+.vc-noaids-pwr {
+  position: absolute;
+  bottom: 4px;
+  right: 5px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: rgba(58, 34, 14, 0.88);
+  border: 1px solid #d4a03c;
+  color: #ffeab3;
+  font-size: 8.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Collectible Deck Booster Cards (Balatro Tarot / Spectral style) */
+.v-card.tcg-card.is-booster-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 0;
+  overflow: hidden;
+  border: 2.5px solid #ffd24c !important;
+  background: linear-gradient(160deg, #271547 0%, var(--bst-color, #6f36b8) 55%, #160c29 100%) !important;
+  color: #fff6dc !important;
+  box-shadow: 0 0 12px rgba(255, 210, 76, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.25) !important;
+}
+
+.bst-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 5px;
+  background: rgba(14, 6, 26, 0.65);
+  border-bottom: 1px solid rgba(255, 210, 76, 0.45);
+  font-size: 8.5px;
+  font-weight: 800;
+}
+
+.bst-tag { color: #ffe082; }
+.bst-cost { color: #7ef2c4; font-weight: 900; }
+
+.bst-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 5px;
+  flex: 1;
+  text-align: center;
+}
+
+.bst-icon { font-size: 22px; line-height: 1.05; filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.5)); }
+.bst-name { font-family: var(--font-display); font-size: 10.5px; font-weight: 800; line-height: 1.1; color: #fff8e6; }
+.bst-eff  { font-size: 8.5px; font-weight: 700; line-height: 1.15; color: #f6e6ff; }
+
+/* Boosters Gallery in Mi Mazo */
+.boosters-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.booster-dex-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  padding: 0 0 8px;
+  border-radius: 12px;
+  border: 2px solid #ffd24c;
+  background: linear-gradient(160deg, #271547 0%, var(--bst-color, #6f36b8) 65%, #160c29 100%);
+  color: #fff6dc;
+  overflow: hidden;
+  gap: 3px;
+}
+
+.booster-dex-card.locked {
+  filter: grayscale(0.75);
+  opacity: 0.72;
+  border-color: #6e5c4a;
+}
+
+.booster-dex-card .bst-strip { width: 100%; }
+.booster-dex-card .bst-icon { font-size: 28px; margin-top: 4px; }
+.booster-dex-card .bst-name { font-size: 12px; }
+.bst-vi { font-size: 10px; font-weight: 700; color: #ffd97a; }
+.bst-desc { font-size: 9.5px; font-weight: 600; color: #f0e4ff; padding: 0 8px; line-height: 1.25; }
+
+.pack-bonus-booster {
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: linear-gradient(90deg, #2b154c, var(--bst-color, #6f36b8), #2b154c);
+  border: 2px solid #ffd24c;
+  color: #fff6dc;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+}
+
+/* Thematic Specialist Highlights (ONLY rendered when !noAids) */
+.theme-mark {
+  background: rgba(255, 210, 76, 0.62);
+  color: #261202;
+  padding: 0 1px;
+  border-radius: 3px;
+  font-weight: 900;
+}
+.theme-mark.tm-cyan  { background: rgba(56, 230, 210, 0.7); color: #052624; }
+.theme-mark.tm-amber { background: rgba(255, 168, 56, 0.72); color: #361a02; }
+
+/* Specialist Minimal-Pair Contrast Attack Grid */
+.contrast-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 4px 0;
+}
+
+.contrast-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 112px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  border: 2.5px solid #c9943e;
+  border-bottom: 4.5px solid #754b14;
+  background: linear-gradient(180deg, #fff9ea 0%, #edd9ac 100%);
+  color: #241305;
+  cursor: pointer;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.contrast-pad:active { transform: translateY(2px); border-bottom-width: 2px; }
+.cp-vi  { font-family: var(--font-display); font-size: 18px; font-weight: 800; color: #241305; }
+.cp-sub { font-size: 10px; font-weight: 800; color: #614018; }
+
+/* Face-up Enemy Turn Live Cards (1.0s per card) */
+.npc-mini-card.faceup-live {
+  padding: 0 6px;
+  gap: 2px;
+  height: 26px;
+  border-radius: 5px;
+  font-size: 9px;
+  font-weight: 800;
+  max-width: 78px;
+  animation: npcCardSlam 0.32s cubic-bezier(0.18, 0.9, 0.32, 1.2) both;
+}
+
+.npc-mini-card.faceup-live.is-booster {
+  background: linear-gradient(135deg, #3b1c6e, #8f3fd9);
+  border: 1.5px solid #ffd24c;
+  color: #fff6dc;
+  box-shadow: 0 0 8px rgba(255, 210, 76, 0.6);
+}
+
+/* Slower Readable Dice Tap-to-Skip Hint */
+.dice-stage-overlay.can-skip {
+  pointer-events: auto !important;
+  cursor: pointer;
+}
+
+.dice-skip-hint {
+  margin-top: 2px;
+  font-size: 9px;
+  font-weight: 800;
+  color: rgba(255, 238, 184, 0.85);
+  letter-spacing: 0.04em;
+  animation: skipPulse 1.1s ease-in-out infinite;
+}
+
+@keyframes skipPulse {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+@media (max-height: 700px) {
+  .contrast-pad { min-height: 92px; padding: 7px 4px; }
+  .cp-vi { font-size: 16px; }
+  .bc-chips, .bc-mult { font-size: 10px; padding: 1px 5px; }
+  .bst-icon { font-size: 18px; }
+  .bst-name { font-size: 9.5px; }
+  .bst-eff  { font-size: 8px; }
+  .fusion-tray.balatro-dock { padding: 4px 6px !important; gap: 3px !important; }
+  .tactical-actions .btn-3d { padding: 4px 4px !important; font-size: 10px !important; border-bottom-width: 2.5px !important; }
+  .hand-grid.tactical-6 { gap: 4px !important; }
+  .hand-grid.tactical-6 .v-card.tcg-card { min-height: 76px !important; }
+  .hand-grid.tactical-6 .vc-art-box { min-height: 22px !important; padding: 1px 3px !important; }
+  .hand-grid.tactical-6 .vc-plate { padding: 1px 3px !important; }
+}
+
+/* High-contrast override for specialist banner over global wood ink rule */
+.specialty-banner {
+  color: #fff6d9 !important;
+}
+.specialty-banner strong {
+  color: #ffd96a !important;
+}
+

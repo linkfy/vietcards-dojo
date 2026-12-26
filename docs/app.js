@@ -17,6 +17,8 @@
   const DICE_TYPES_MAP = Object.fromEntries((DATA.DICE_TYPES || []).map((d) => [d.id, d]));
   const DICE_COMBOS_MAP = Object.fromEntries((DATA.DICE_COMBOS || []).map((c) => [c.id, c]));
   const ENEMY_POTENTIALS_MAP = DATA.ENEMY_POTENTIALS || {};
+  const BOOSTERS_MAP = Object.fromEntries((DATA.DECK_BOOSTERS || []).map((b) => [b.id, b]));
+  const softCapBonus = (m) => (m <= 3.2 ? m : 3.2 + Math.pow(m - 3.2, 0.58) * 1.1);
   const SUBBOSS_MAP = {};
   const SPECIALIST_MAP = {};
   (DATA.SUBMAPS || []).forEach((sm) => {
@@ -125,6 +127,7 @@
         curses666: 0,
         curses111: 0,
       },
+      boosters: {},
       dice: {
         slotsUnlocked: 1,
         owned: [{ uid: 'd_starter', type: 'dice_bamboo', upg: 0 }],
@@ -184,7 +187,7 @@
       return {
         ...base,
         ...parsed,
-        version: 7,
+        version: 8,
         cards,
         cardStars,
         cardCopies,
@@ -244,6 +247,7 @@
         chestCharge: Number(parsed.chestCharge || 0),
         freeSpinDate: parsed.freeSpinDate || '',
         endless: { ...base.endless, ...(parsed.endless || {}) },
+        boosters: parsed.boosters && typeof parsed.boosters === 'object' ? { ...parsed.boosters } : {},
         dice: (() => {
           const pd = parsed.dice && typeof parsed.dice === 'object' ? parsed.dice : {};
           const slotsUnlocked = Math.max(1, Math.min(3, Number(pd.slotsUnlocked || 1)));
@@ -1216,6 +1220,7 @@
         <div class="vc-blank-content">
           <div class="vc-vi">${esc(card.vi)}</div>
         </div>
+        <span class="vc-noaids-pwr">⚔ ${getCardPower(card.id, true)}</span>
       </button>`;
     }
 
@@ -1265,7 +1270,7 @@
         <div class="vc-art-box">
           <img class="vc-art-img" src="assets/images/cards/${esc(card.id)}.webp" alt="${esc(card.spoken)}" loading="lazy" />
           <div class="vc-art-text">
-            <div class="vc-vi">${esc(card.vi)}</div>
+            <div class="vc-vi">${opts.themeGym && !noAids ? highlightThemeText(card.vi, opts.themeGym, noAids) : esc(card.vi)}</div>
             ${toneWaveSvg}
           </div>
         </div>
@@ -1489,6 +1494,10 @@
     if (battle && battle.diceTimer) {
       clearTimeout(battle.diceTimer);
       battle.diceTimer = null;
+    }
+    if (battle && Array.isArray(battle.enemyTurnTimers)) {
+      battle.enemyTurnTimers.forEach((tid) => clearTimeout(tid));
+      battle.enemyTurnTimers = [];
     }
     const throwStage = document.getElementById('npc-throw-stage');
     if (throwStage) throwStage.innerHTML = '';
@@ -1973,6 +1982,7 @@
       const fArr = Array.isArray(def.faces) && def.faces.length === 6 ? def.faces : [1, 2, 3, 4, 5, 6];
       let f = fArr[Math.floor(Math.random() * 6)];
       if (opts.loadedDice && f === 1) f = 2;
+      if (opts.compass) f = Math.min(6, f + 1);
       faces.push(f);
       const u = Number(item.upg || 0);
       sumUpg += u;
@@ -1988,6 +1998,13 @@
     if (!opts.isEnemy && vb.workshopCurseWard) curseWard += vb.workshopCurseWard;
     if (opts.guardActive) curseWard += 1;
 
+    if (opts.dragonReroll && faces.length) {
+      let minI = 0;
+      for (let i = 1; i < faces.length; i++) if (faces[i] < faces[minI]) minI = i;
+      const dDef = list[minI]?.def || DICE_TYPES_MAP[list[minI]?.type] || DATA.DICE_TYPES[0];
+      const reroll = (dDef.faces || [1, 2, 3, 4, 5, 6])[Math.floor(Math.random() * 6)];
+      if (reroll > faces[minI]) faces[minI] = reroll;
+    }
     const avgFace = faces.reduce((a, b) => a + b, 0) / faces.length;
     const avgUpg = sumUpg / list.length;
     const effAvg = Math.max(1, Math.min(6, avgFace + (opts.confused ? -1 : 0)));
@@ -2000,7 +2017,7 @@
     if (opts.imperialAura) rawDiceMult *= 1.10;
     let comboBonusMult = (combo && !combo.curse) ? (combo.bonusMult || 0) : 0;
     let diceMult = Math.max(0.60, Math.min(1.85, rawDiceMult + comboBonusMult));
-    if (combo && combo.id === 'curse_111') diceMult = 0.60;
+    if (combo && combo.id === 'curse_111' && !opts.compass && !opts.curseImmune) diceMult = 0.60;
 
     let penaltyRoll = 0;
     let curseHpPct = 0;
@@ -2053,9 +2070,25 @@
     const isChaos = !!opts.isChaos;
     const isCurse666 = !!(opts.roll && opts.roll.combo && opts.roll.combo.id === 'curse_666');
     const reduced = !!state.fxReduced;
-    const baseMs = reduced ? 200 : isCurse666 ? 1150 : isChaos ? 920 : opts.compact ? 560 : 650;
+    const isPosCombo = !!(opts.roll && opts.roll.combo && !opts.roll.combo.curse);
+    const is111 = !!(opts.roll && opts.roll.combo && opts.roll.combo.id === 'curse_111');
+    const tumbleMs = reduced ? 160 : isChaos ? 650 : isCurse666 ? 620 : is111 ? 520 : opts.compact ? 480 : isPosCombo ? 580 : 520;
+    const holdMs = reduced ? 650 : isChaos ? 1350 : isCurse666 ? 2180 : is111 ? 1150 : opts.compact ? 1050 : isPosCombo ? 1350 : 950;
+    const baseMs = tumbleMs + holdMs;
+    let finishedDice = false;
+    const closeDice = () => {
+      if (finishedDice) return;
+      finishedDice = true;
+      if (battle && battle.diceTimer) { clearTimeout(battle.diceTimer); battle.diceTimer = null; }
+      stage.classList.remove('can-skip');
+      stage.onclick = null;
+      stage.innerHTML = '';
+      stage.classList.add('hidden');
+      if (battle === bRef && onDone) onDone();
+    };
 
-    stage.classList.remove('hidden');
+    stage.classList.remove('hidden', 'can-skip');
+    stage.onclick = null;
     playSfx(isCurse666 ? 'curse666' : 'diceRoll');
 
     const buildCube = (face, def, upg = 0, extraCls = '', idx = 0) => {
@@ -2100,19 +2133,23 @@
       </div>`;
     }
 
-    // Lock-in visual flash
-    const lockDelay = reduced ? 60 : Math.min(340, Math.round(baseMs * 0.48));
+    // Lock-in visual flash + tap-to-skip enabled strictly AFTER tumbling completes
     setTimeout(() => {
-      if (battle !== bRef || !stage.isConnected) return;
+      if (battle !== bRef || finishedDice || !stage.isConnected) return;
       stage.querySelectorAll('.die-cube.rolling').forEach((el) => el.classList.remove('rolling'));
-    }, lockDelay);
+      stage.classList.add('can-skip');
+      const cardEl = stage.querySelector('.dice-stage-card');
+      if (cardEl && !cardEl.querySelector('.dice-skip-hint')) {
+        const hint = document.createElement('div');
+        hint.className = 'dice-skip-hint';
+        hint.textContent = 'Toca para seguir ›';
+        cardEl.appendChild(hint);
+      }
+      stage.onclick = () => closeDice();
+    }, tumbleMs);
 
     battle.diceTimer = setTimeout(() => {
-      if (battle !== bRef) return;
-      battle.diceTimer = null;
-      stage.innerHTML = '';
-      stage.classList.add('hidden');
-      if (onDone) onDone();
+      closeDice();
     }, baseMs);
   }
 
@@ -2148,11 +2185,11 @@
     const hb = getHeroBonuses();
     const prof = getEnemyCombatProfile(gym, isEndless ? 'endless' : mode, 1);
     const hasDragonWard = prof.potentials.includes('dragon_ward');
-    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult * 1.15);
+    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult * 1.30);
     const pMax = Math.min(8, (gym.postureMax || (gym.shield ? 5 : 3)) + (mode === 'subboss' ? 0 : 1) + (hasDragonWard ? 1 : 0));
 
     const rematchMult = mode === 'gym' ? (1 + Math.max(0, state.badges.length - gym.order) * 0.10) : (isEndless ? (prof.waveConfig ? prof.waveConfig.hpMult : 0.92) : 1.0);
-    const pacingMult = mode === 'subboss' ? 1.45 : mode === 'specialist' ? 1.55 : isEndless ? 1.35 : 1.65;
+    const pacingMult = mode === 'subboss' ? 2.35 : mode === 'specialist' ? 2.75 : mode === 'league' ? 2.40 : isEndless ? 2.10 : 3.30;
     const enemyMaxHp = Math.round(gym.hp * rematchMult * pacingMult);
     battle = {
       mode: isEndless ? 'endless' : mode,
@@ -2222,6 +2259,22 @@
       enemyConfusedTurns: 0,
       enemyToneEchoArmed: false,
       playerYinYangGuard: false,
+      enemyTurnTimers: [],
+      enemyShieldTurns: 0,
+      enemyLoadedTurn: false,
+      enemyIgnoreGuard: false,
+      enemyCurseImmune: false,
+      enemyDiceBoost: 0,
+      enemyChiliNext: false,
+      playerVeilActive: false,
+      playerCompassActive: false,
+      playerHueIronActive: false,
+      playerImperialWard: false,
+      playerDragonSealActive: false,
+      lastMissionWasContrast: false,
+      activeSixTone: 'ngang',
+      enemyTurnProgress: 0,
+      enemyTurnPlannedCount: 0,
       hand: [],
       dealKey: 0,
       finished: null, // 'win' | 'lose'
@@ -2312,6 +2365,7 @@
     const nextGym = buildTournamentWaveEncounter(battle.wave, battle.gymId);
     if (battle.npcResolveTimer) { clearTimeout(battle.npcResolveTimer); battle.npcResolveTimer = null; }
     if (battle.diceTimer) { clearTimeout(battle.diceTimer); battle.diceTimer = null; }
+    if (Array.isArray(battle.enemyTurnTimers)) { battle.enemyTurnTimers.forEach((t) => clearTimeout(t)); battle.enemyTurnTimers = []; }
     const wProf = getEnemyCombatProfile(nextGym, 'endless', battle.wave);
     const wc = wProf.waveConfig;
     const pMax = Math.min(8, (nextGym.postureMax || 4) + (wc ? wc.postureBonus : 0) + (wProf.potentials.includes('dragon_ward') ? 1 : 0));
@@ -2323,7 +2377,9 @@
     battle.enemyPotentials = wProf.potentials;
     battle.enemyConfusedTurns = 0;
     battle.enemyToneEchoArmed = false;
-    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * (wc ? wc.hpMult : 1) * 1.35);
+    battle.enemyShieldTurns = 0;
+    battle.enemyTurnProgress = 0;
+    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * (wc ? wc.hpMult : 1) * 2.10);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
     battle.posture = pMax;
@@ -2586,12 +2642,254 @@
     battle.npcDuel = { plan, placed: 0, thresholds, revealed: false, outcome: null, note: '' };
   }
 
+  // ---------------- v10.0 THEMATIC SPECIALISTS, DECK BOOSTERS & BALATRO CALC ----------------
+  const _VOWEL_RE = /[ơờởỡợớưừửữựứăằẳẵặắâầẩẫậấôồổỗộố]/i;
+  const _DD_RE = /[đd]|gi/i;
+  const _MARKET_IDS = new Set(['ban', 'ban_v', 'mua', 're', 'dat', 'bao_nhieu', 'tien', 'ca_phe', 'sua_da', 'cho', 'ngon', 'dep']);
+  const _SIX_TONES_SEQ = ['ngang', 'huyen', 'sac', 'hoi', 'nga', 'nang'];
+
+  function cardMatchesSpecialistTheme(card, gym, activeSixTone = 'ngang') {
+    if (!card || !gym || !gym.themeRule) return true;
+    const k = gym.themeRule.kind;
+    const tones = card.tones || [];
+    if (k === 'tones_basic') return tones.some((t) => t === 'huyen' || t === 'sac');
+    if (k === 'vowels') return _VOWEL_RE.test(card.vi || '');
+    if (k === 'market_pairs') return _MARKET_IDS.has(card.id) || tones.some((t) => t === 'sac' || t === 'nang');
+    if (k === 'dd_consonants') return _DD_RE.test(card.vi || '');
+    if (k === 'hoi_nga') return tones.some((t) => t === 'hoi' || t === 'nga' || t === 'nang');
+    if (k === 'six_tones') return tones.includes(activeSixTone || 'ngang');
+    return true;
+  }
+
+  function highlightThemeText(vi, gym, noAids = false) {
+    if (noAids || !gym || !gym.themeRule || !vi) return esc(vi);
+    const k = gym.themeRule.kind;
+    const safe = esc(vi);
+    if (k === 'vowels') {
+      return safe.replace(/([ơờởỡợớưừửữựứăằẳẵặắâầẩẫậấôồổỗộố])/gi, '<mark class="theme-mark">$1</mark>');
+    }
+    if (k === 'dd_consonants') {
+      return safe
+        .replace(/(đ)/gi, '<mark class="theme-mark tm-cyan">$1</mark>')
+        .replace(/(gi|\bd)/gi, '<mark class="theme-mark tm-amber">$1</mark>');
+    }
+    if (k === 'tones_basic') {
+      return safe.replace(/([àáèéìíòóùúỳýằắầấềếồốờớừứ])/gi, '<mark class="theme-mark">$1</mark>');
+    }
+    if (k === 'hoi_nga') {
+      return safe.replace(/([ảãạẩẫậẳẵặẻẽẹểễệỉĩịỏõọổỗộởỡợủũụửữựỷỹỵ])/gi, '<mark class="theme-mark">$1</mark>');
+    }
+    return safe;
+  }
+
+  function renderBoosterHandCard(booster, lvl = 1, dealIdx = null) {
+    const dealStyle = dealIdx != null ? `--deal-i:${dealIdx};` : '';
+    return `<button type="button" class="v-card tcg-card is-booster-card ${dealIdx != null ? 'card-deal-in' : ''}" style="--bst-color:${esc(booster.color || '#8a4fff')};${dealStyle}" data-booster-id="${esc(booster.id)}">
+      <div class="bst-strip">
+        <span class="bst-tag">✨ Nv.${lvl}</span>
+        <span class="bst-cost">0⚡</span>
+      </div>
+      <div class="bst-body">
+        <div class="bst-icon">${booster.icon}</div>
+        <div class="bst-name">${esc(booster.name)}</div>
+        <div class="bst-eff">${esc(booster.shortEff || booster.playerDesc)}</div>
+      </div>
+    </button>`;
+  }
+
+  function activatePlayerBooster(bstId) {
+    if (isBattleLocked() || !battle) return;
+    const b = BOOSTERS_MAP[bstId];
+    if (!b) return;
+    const info = (state.boosters && state.boosters[bstId]) || { qty: 1, lvl: 1 };
+    const lvl = Math.max(1, info.lvl || 1);
+    const scale = 1 + (lvl - 1) * 0.05;
+    const gym = getActiveEncounter();
+
+    // Remove booster from hand slot
+    const idx = battle.hand.indexOf(bstId);
+    if (idx >= 0) battle.hand.splice(idx, 1);
+    playSfx('fusionReady');
+    haptic([18, 14, 24]);
+    FX.burstArena(false, [b.color || '#ffd24c', '#fff6d9'], 18);
+
+    if (bstId === 'bst_lotus_tea') {
+      const heal = Math.round(battle.playerMaxHp * 0.18 * scale);
+      battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
+      battle.playerConfusedTurns = 0;
+      toast(`🍵 Té de Loto: +${heal} HP y sin Confusión`);
+    } else if (bstId === 'bst_jade_bell') {
+      const targets = getMissionTargetIds(battle.mission);
+      if (targets.length) battle.lanternTargetId = targets[0];
+      battle.hintRevealed = true;
+      battle.posture = Math.max(0, battle.posture - 1);
+      toast('🔔 Campana de Tonos: Pista revelada y -1 Postura');
+      if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) triggerPostureBreak(gym);
+    } else if (bstId === 'bst_phin_surge') {
+      battle.energy = Math.min(battle.maxEnergy + 2, battle.energy + 2);
+      toast('☕ Expreso Phin: +2⚡ de energía este turno');
+    } else if (bstId === 'bst_street_chili') {
+      battle.chiliActive = true;
+      toast('🌶️ Chile Callejero: próx. ataque ×1.45 y perfora escudo');
+    } else if (bstId === 'bst_lantern_veil') {
+      battle.playerVeilActive = true;
+      toast('🏮 Velo de Linterna: -45% daño en el próximo Turno Rival');
+    } else if (bstId === 'bst_silk_swap') {
+      state.dong += Math.round(15 * scale);
+      battle.slots = [];
+      battle.dealKey += 1;
+      battle.hand = buildTacticalHand(gym, battle.mission);
+      updateHud();
+      toast(`🧣 Regateo de Seda: mano renovada +${Math.round(15 * scale)}₫`);
+    } else if (bstId === 'bst_bay_compass') {
+      battle.playerCompassActive = true;
+      toast('🧭 Brújula de Bahía: +1 a tus dados y evita 1-1-1');
+    } else if (bstId === 'bst_hue_iron') {
+      battle.playerHueIronActive = true;
+      toast('⚔️ Sello de Huế: +35% daño y -2 Postura en próx. ataque');
+    } else if (bstId === 'bst_imperial_ward') {
+      battle.playerImperialWard = true;
+      toast('🛡️ Manto Imperial: bloquea 100% del próximo Caos o 6-6-6');
+    } else if (bstId === 'bst_dragon_seal') {
+      chargeOverdrive(Math.round(40 * scale));
+      battle.playerDragonSealActive = true;
+      toast('🐉 Sello del Dragón: +40% OD · reroll dado bajo · +25% fusión 4');
+    }
+    patchBattleUI();
+  }
+
+  function computeLivePreview(gym) {
+    const slots = (battle && Array.isArray(battle.slots)) ? battle.slots : [];
+    const cost = (slots.length >= 3 && !(battle && battle.dragonTurns > 0)) ? 2 : 1;
+    if (!slots.length) return { chips: 0, mult: 1.0, kind: 'LISTO', cost: 1, matched: null, isInvalid: false };
+    const matched = slots.length >= 2 ? findExactRecipe(slots) : null;
+    const isInvalid = slots.length >= 2 && !matched;
+    const chips = slots.reduce((sum, id) => sum + (CARDS_MAP[id] ? getCardPower(id, true) : 0), 0);
+    if (isInvalid) return { chips: Math.round(chips / slots.length), mult: 0, kind: 'CAOS d6', cost: 1, matched: null, isInvalid: true };
+    const activeWeak = getActiveWeakType(gym);
+    const hasWeak = slots.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === activeWeak);
+    const resTone = computeToneSynergy(slots);
+    let m = 1.0;
+    if (matched) {
+      const rt = getRecipeTier(matched.id);
+      const isMis = battle.mission && battle.mission.kind === 'recipe' && battle.mission.recipe && battle.mission.recipe.id === matched.id;
+      m *= matched.powerMult * rt.cur.mult * (isMis ? 1.45 : 1.25) * (hasWeak ? 1.25 : 1.0);
+    } else {
+      const isMis = battle.mission && battle.mission.kind === 'word' && battle.mission.card && battle.mission.card.id === slots[0];
+      m *= (isMis ? 1.6 : 1.0) * (hasWeak ? 1.3 : 1.0);
+    }
+    if (resTone) m *= 1.25;
+    if (battle.chiliActive) m *= 1.45;
+    if (battle.playerHueIronActive) m *= 1.35;
+    if (battle.breakStunned) m *= 2.0;
+    if (battle.dragonTurns > 0) m *= 1.5;
+    if (gym && gym.themeRule) {
+      const okTheme = slots.some((id) => cardMatchesSpecialistTheme(CARDS_MAP[id], gym, battle.activeSixTone));
+      m *= okTheme ? 1.35 : 0.75;
+    }
+    return { chips, mult: softCapBonus(m), kind: matched ? 'FUSIÓN' : 'CARTA', cost, matched, isInvalid: false };
+  }
+
+  function resolveSpecialistContrast(idx) {
+    if (isBattleLocked() || !battle || !battle.mission || battle.mission.kind !== 'contrast') return;
+    const gym = getActiveEncounter();
+    const m = battle.mission;
+    const bRef = battle;
+    const turnRef = battle.turn;
+    battle.energy = Math.max(0, battle.energy - 1);
+    const isOk = idx === m.answerIdx;
+
+    if (isOk) {
+      const pRoll = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive, compass: battle.playerCompassActive, dragonReroll: battle.playerDragonSealActive });
+      battle.playerCompassActive = false;
+      battle.playerDragonSealActive = false;
+      const baseDmg = 34 + state.badges.length * 14 + computeRates().atkBonus * 0.7;
+      const dmg = Math.max(18, Math.round(baseDmg * 1.45 * pRoll.diceMult * (battle.breakStunned ? 2.0 : 1.0)));
+      battle.busyAction = true;
+      pauseAtbBrief(2500);
+      playDiceSequence({ title: '🎯 ¡CONTRASTE!', roll: pRoll, sub: '¡DOMINIO TEMÁTICO ×1.45!' }, () => {
+        if (battle !== bRef || battle.finished) return;
+        battle.cinemaOpen = true;
+        playToneAttackSfx(m.answer.tone || 'ngang');
+        playNeuralAudio(m.answer.audio, 1.0, null, m.answer.vi);
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.posture = Math.max(0, battle.posture - 2);
+        battle.streak += 1;
+        state.stats.correctHits += 1;
+        chargeOverdrive(26);
+        animateSpriteHit('enemy-sprite', false);
+        FX.burstArena(true, ['#ffd24c', '#38e6b4'], 22);
+        triggerFx(`-${dmg}!`, 'fusion', 'slash', '🎯 ¡DOMINIO TEMÁTICO!', 'fusion', null);
+        battle.busyAction = false;
+        battle.cinemaOpen = false;
+        if (checkVictory(gym)) return;
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) triggerPostureBreak(gym);
+        if (battle.energy > 0) {
+          battle.dealKey += 1;
+          assignNextMission(gym, false);
+          battle.hand = buildTacticalHand(gym, battle.mission);
+          patchBattleUI();
+        } else {
+          setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 420);
+        }
+      });
+    } else {
+      battle.mistakesInBattle += 1;
+      state.stats.mistakes += 1;
+      battle.streak = 0;
+      battle.playerHp = Math.max(1, battle.playerHp - 6);
+      playSfx('error');
+      playNeuralAudio(m.answer.audio, 0.9, null, m.answer.vi);
+      animateSpriteHit('player-sprite', true);
+      triggerFx('-6', 'enemy', null, `Era: ${m.answer.vi}`, '', null);
+      toast(`❌ Era «${m.answer.vi}» (${DATA.TONES[m.answer.tone]?.name || ''})`);
+      if (battle.energy > 0) {
+        battle.dealKey += 1;
+        assignNextMission(gym, false);
+        battle.hand = buildTacticalHand(gym, battle.mission);
+        patchBattleUI();
+      } else {
+        setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 620);
+      }
+    }
+  }
+
   function assignNextMission(gym, isFirstTurn = false) {
     if (!battle) return;
     if (!battle.usedRecipeIds) battle.usedRecipeIds = new Set();
     if (!battle.usedWordIds) battle.usedWordIds = new Set();
+    const isSpec = !!(gym && (gym.kind === 'specialist' || battle.mode === 'specialist'));
+    if (isSpec && gym.themeRule && gym.themeRule.kind === 'six_tones') {
+      battle.activeSixTone = _SIX_TONES_SEQ[(battle.turn - 1) % _SIX_TONES_SEQ.length];
+    }
+    if (isSpec && !isFirstTurn && !battle.lastMissionWasContrast && Array.isArray(gym.focusTraps) && gym.focusTraps.length) {
+      const traps = gym.focusTraps.map((id) => TRAPS_MAP[id]).filter(Boolean);
+      if (traps.length) {
+        if (!battle.usedTrapIds) battle.usedTrapIds = new Set();
+        const trap = pickWithoutRepeat(traps, battle.usedTrapIds, (t) => t.id, battle.lastTrapId || '');
+        battle.lastTrapId = trap.id;
+        battle.lastMissionWasContrast = true;
+        const answerIdx = Math.floor(Math.random() * trap.options.length);
+        const answer = trap.options[answerIdx];
+        battle.mission = { kind: 'contrast', trap, answerIdx, answer, audio: answer.audio, audioOnly: false };
+        const bRefC = battle; const turnRefC = battle.turn;
+        setTimeout(() => {
+          if (battle === bRefC && battle.turn === turnRefC && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.kind === 'contrast') {
+            playNeuralAudio(answer.audio, 1.0, null, answer.vi);
+          }
+        }, 220);
+        resetNpcDuelState(gym, battle.mission);
+        return;
+      }
+    }
+    battle.lastMissionWasContrast = false;
     const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
-    const cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
+    let cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
+    if (isSpec && gym.themeRule) {
+      const themed = cands.filter((c) => cardMatchesSpecialistTheme(c, gym, battle.activeSixTone));
+      if (themed.length >= 3) cands = themed;
+    }
     const freshRecipes = gymRecipes.filter((r) => !battle.usedRecipeIds.has(r.id));
     const freshWords = cands.filter((c) => !battle.usedWordIds.has(c.id));
 
@@ -2660,15 +2958,26 @@
       const lbl = c ? esc(c.vi) : '?';
       return `<span class="npc-mini-card flipped ${entry.isGood ? 'is-good' : 'is-bad'}"><span class="npc-mc-txt">${lbl}</span><i class="npc-mc-mark">${entry.isGood ? '✓' : '✕'}</i></span>`;
     }).join('');
-    let badgeText = placed === 0 ? 'Pensando…' : `${placed}/${total} en mesa`;
-    let badgeCls = '';
-    if (d.revealed && d.note) {
-      badgeText = d.note;
-      badgeCls = d.outcome === 'miss' ? 'is-good' : (d.outcome === 'hit' || d.outcome === 'counter') ? 'is-bad' : 'is-info';
-    } else if (placed > 0) {
-      badgeCls = 'is-live';
+    if (battle.phase === 'enemy_turn' && Array.isArray(battle.enemyTurnShown)) {
+      const shown = battle.enemyTurnShown;
+      const planLen = Math.max(1, battle.enemyTurnPlannedCount || shown.length || 1);
+      const liveHtml = Array.from({ length: planLen }).map((_, i) => {
+        const entry = shown[i];
+        if (!entry) return '<span class="npc-slot-empty" aria-hidden="true"></span>';
+        if (entry.kind === 'booster') {
+          const b = BOOSTERS_MAP[entry.boosterId];
+          return `<span class="npc-mini-card faceup-live is-booster"><span class="npc-mc-txt">${b ? b.icon : '★'} ${b ? esc(b.name.split(' ')[0]) : 'Bono'}</span></span>`;
+        }
+        const c = CARDS_MAP[entry.cardId];
+        return `<span class="npc-mini-card faceup-live flipped ${entry.isGood ? 'is-good' : 'is-bad'}"><span class="npc-mc-txt">${c ? esc(c.vi) : '?'}</span><i class="npc-mc-mark">${entry.isGood ? '✓' : '✕'}</i></span>`;
+      }).join('');
+      bar.innerHTML = `<span class="npc-bar-lbl">⚔ ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${liveHtml}</div><span class="npc-bar-badge is-live">${shown.length}/${planLen} · 1s</span>`;
+      return;
     }
-    bar.innerHTML = `<span class="npc-bar-lbl">🃏 ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${cardsHtml}</div><span class="npc-bar-badge ${badgeCls}">${esc(badgeText)}</span>`;
+    const estCards = battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? 2 : battle.isLeague ? 4 : 3;
+    const badgeText = battle.breakStunned ? '💫 Aturdido' : `Turno Rival: ${estCards} cartas`;
+    const badgeCls = battle.breakStunned ? 'is-good' : '';
+    bar.innerHTML = `<span class="npc-bar-lbl">🃏 ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${Array.from({ length: estCards }).map(() => '<span class="npc-slot-empty" aria-hidden="true"></span>').join('')}</div><span class="npc-bar-badge ${badgeCls}">${esc(badgeText)}</span>`;
   }
 
   function spawnNpcFaceDownFlight() {
@@ -2758,7 +3067,35 @@
       handSet.add(c.id);
     }
 
-    const finalHand = shuffle(Array.from(handSet)).slice(0, 6);
+    let finalHand = shuffle(Array.from(handSet)).slice(0, 6);
+    // Guarantee >=4 thematic cards for specialists
+    if (gym && gym.themeRule) {
+      const isThemed = (id) => CARDS_MAP[id] && cardMatchesSpecialistTheme(CARDS_MAP[id], gym, battle?.activeSixTone);
+      const missionIds = new Set(getMissionTargetIds(mission));
+      let countThemed = finalHand.filter(isThemed).length;
+      if (countThemed < 4) {
+        const extraThemed = shuffle(basePool.filter((id) => isThemed(id) && !finalHand.includes(id)));
+        for (let i = 0; i < finalHand.length && countThemed < 4 && extraThemed.length; i++) {
+          if (!isThemed(finalHand[i]) && !missionIds.has(finalHand[i])) {
+            finalHand[i] = extraThemed.shift();
+            countThemed += 1;
+          }
+        }
+      }
+    }
+    // Inject at most 1 owned collectible Booster card into a non-mission distractor slot
+    const ownedBstIds = Object.keys(state.boosters || {}).filter((id) => BOOSTERS_MAP[id] && (state.boosters[id]?.qty || 0) > 0);
+    if (ownedBstIds.length && (!mission || mission.kind !== 'contrast')) {
+      const pickBst = ownedBstIds[Math.floor(Math.random() * ownedBstIds.length)];
+      const bstLvl = (state.boosters[pickBst]?.lvl) || 1;
+      const baseChance = ownedBstIds.length <= 2 ? 0.18 : ownedBstIds.length <= 5 ? 0.26 : 0.34;
+      const chance = Math.min(0.42, baseChance + bstLvl * 0.02);
+      if (Math.random() < chance) {
+        const missionIds = new Set(getMissionTargetIds(mission));
+        const replaceIdx = finalHand.findIndex((id) => !missionIds.has(id) && CARDS_MAP[id] && CARDS_MAP[id].type !== activeWeak);
+        if (replaceIdx >= 0) finalHand[replaceIdx] = pickBst;
+      }
+    }
     if (battle) battle.lastHandIds = [...finalHand];
     return finalHand;
   }
@@ -2977,6 +3314,14 @@
     playedIds.forEach(markMissedCard);
     if (hasEnemyPotential('tone_echo')) battle.enemyToneEchoArmed = true;
 
+    if (battle.playerImperialWard) {
+      battle.playerImperialWard = false;
+      toast('🛡️ ¡Manto Imperial absorbió el Dado del Caos!');
+      triggerFx('🛡 ANULADO', 'heal', null, '🛡️ MANTO IMPERIAL', 'fusion', null);
+      if (battle.energy <= 0) setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 480);
+      else patchBattleUI();
+      return;
+    }
     const face = 1 + Math.floor(Math.random() * 6);
     const fx = (DATA.CHAOS_DIE_EFFECTS && DATA.CHAOS_DIE_EFFECTS[face - 1]) || { face, id: 'reduced', name: 'Daño Reducido', dmgMult: 0.45, desc: '45% daño base' };
     const avgPwr = playedIds.reduce((sum, id) => sum + getCardPower(id, true), 0) / Math.max(1, playedIds.length);
@@ -3079,10 +3424,15 @@
     const hbAtk = getHeroBonuses();
     const resonanceMult = resonanceTone ? (1.25 * hbAtk.resonanceMult) : 1.0;
 
+    const energyCost = (playedIds.length >= 3 && battle.dragonTurns <= 0) ? 2 : 1;
+    if (battle.energy < energyCost) {
+      toast(`Necesitas ${energyCost} ⚡ para una fusión de ${playedIds.length} cartas (o usa 1–2 cartas).`);
+      return;
+    }
     // 1. Multi-card play (2-4 cards) -> Free Fusion OR Mission Fusion!
     if (playedIds.length >= 2) {
       const exact = findExactRecipe(playedIds);
-      battle.energy = Math.max(0, battle.energy - 1);
+      battle.energy = Math.max(0, battle.energy - energyCost);
       battle.slots = [];
 
       if (!exact) {
@@ -3101,7 +3451,7 @@
       const vbAtk = getVillageBonuses();
       const rt = getRecipeTier(exact.id);
       const isMissionHit = battle.mission && battle.mission.kind === 'recipe' && battle.mission.recipe && battle.mission.recipe.id === exact.id;
-      const missionMult = isMissionHit ? 1.75 : 1.3;
+      const missionMult = isMissionHit ? 1.45 : 1.22;
       let baseSum = 0;
       playedIds.forEach((id) => {
         baseSum += getCardPower(id, true);
@@ -3125,14 +3475,18 @@
         battle.npcDuel.note = boardNoteF;
         playSfx('cardFlip');
       }
-      const pRollF = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive });
+      const pRollF = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive, compass: battle.playerCompassActive, dragonReroll: battle.playerDragonSealActive, curseImmune: battle.playerImperialWard });
+      battle.playerCompassActive = false;
       if (battle.playerConfusedTurns > 0) battle.playerConfusedTurns -= 1;
       if (pRollF.combo && !pRollF.combo.curse) state.stats.diceCombos = (state.stats.diceCombos || 0) + 1;
       if (pRollF.combo && pRollF.combo.id === 'curse_666') {
-        state.stats.curses666 = (state.stats.curses666 || 0) + 1;
-        const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollF.curseHpPct));
-        battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-        battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+        if (battle.playerImperialWard) { battle.playerImperialWard = false; toast('🛡️ ¡Manto Imperial bloqueó 6-6-6!'); }
+        else {
+          state.stats.curses666 = (state.stats.curses666 || 0) + 1;
+          const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollF.curseHpPct));
+          battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+          battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+        }
       } else if (pRollF.combo && pRollF.combo.id === 'curse_111') {
         state.stats.curses111 = (state.stats.curses111 || 0) + 1;
         battle.playerConfusedTurns = 1;
@@ -3144,8 +3498,17 @@
       if (pRollF.combo && pRollF.combo.energyBonus) battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + pRollF.combo.energyBonus);
       const is111F = !!(pRollF.combo && pRollF.combo.id === 'curse_111');
       const diceCritF = (isMissionHit || !!resonanceTone) ? (1 + pRollF.critBonus) : 1.0;
-      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult * boardDmgMultF * pRollF.diceMult * (1 + pRollF.fusionBonus + pRollF.dmgBonus) * diceCritF);
-      const postureDmg = is111F ? 0 : exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0) + (pRollF.combo?.postureBonus || 0) + pRollF.highPosture;
+      const hueMultF = battle.playerHueIronActive ? 1.35 : 1.0;
+      const dragon4Mult = (battle.playerDragonSealActive && playedIds.length >= 4) ? 1.25 : 1.0;
+      battle.playerDragonSealActive = false;
+      const themeMultF = gym.themeRule ? (playedIds.some((id) => cardMatchesSpecialistTheme(CARDS_MAP[id], gym, battle.activeSixTone)) ? 1.35 : 0.75) : 1.0;
+      const effChiliF = battle.chiliActive ? 1.45 : 1.0;
+      const rawBonusF = vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * effChiliF * boardDmgMultF * hueMultF * dragon4Mult * themeMultF;
+      const eShieldMultF = battle.enemyShieldTurns > 0 ? 0.65 : 1.0;
+      const dmg = Math.round((baseSum * 0.36 + rates.atkBonus) * exact.powerMult * rt.cur.mult * softCapBonus(rawBonusF) * pRollF.diceMult * (1 + pRollF.fusionBonus + pRollF.dmgBonus) * diceCritF * eShieldMultF);
+      const huePostureF = battle.playerHueIronActive ? 2 : 0;
+      battle.playerHueIronActive = false;
+      const postureDmg = is111F ? 0 : exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0) + (pRollF.combo?.postureBonus || 0) + pRollF.highPosture + huePostureF;
       const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
       const mainToneInfo = DATA.TONES[tones[0] || 'ngang'] || { name: 'Ngang', glowColor: '#ffd24c' };
       const speechMode = getSpeechMode(gym);
@@ -3288,14 +3651,19 @@
       battle.npcDuel.note = boardNoteS;
       playSfx('cardFlip');
     }
-    const pRollS = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive });
+    const pRollS = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive, compass: battle.playerCompassActive, dragonReroll: battle.playerDragonSealActive, curseImmune: battle.playerImperialWard });
+    battle.playerCompassActive = false;
+    battle.playerDragonSealActive = false;
     if (battle.playerConfusedTurns > 0) battle.playerConfusedTurns -= 1;
     if (pRollS.combo && !pRollS.combo.curse) state.stats.diceCombos = (state.stats.diceCombos || 0) + 1;
     if (pRollS.combo && pRollS.combo.id === 'curse_666') {
-      state.stats.curses666 = (state.stats.curses666 || 0) + 1;
-      const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollS.curseHpPct));
-      battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-      battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+      if (battle.playerImperialWard) { battle.playerImperialWard = false; toast('🛡️ ¡Manto Imperial bloqueó 6-6-6!'); }
+      else {
+        state.stats.curses666 = (state.stats.curses666 || 0) + 1;
+        const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollS.curseHpPct));
+        battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+        battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+      }
     } else if (pRollS.combo && pRollS.combo.id === 'curse_111') {
       state.stats.curses111 = (state.stats.curses111 || 0) + 1;
       battle.playerConfusedTurns = 1;
@@ -3306,30 +3674,30 @@
     if (pRollS.combo && pRollS.combo.grantGuard30) battle.playerYinYangGuard = true;
     if (pRollS.combo && pRollS.combo.energyBonus) battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + pRollS.combo.energyBonus);
     const is111S = !!(pRollS.combo && pRollS.combo.id === 'curse_111');
-    const effShielded = isShielded && !(pRollS.combo && pRollS.combo.pierceShield);
-    const bronzeMult = hasEnemyPotential('bronze_seal') ? 0.85 : 1.0;
+    const effShielded = isShielded && !(pRollS.combo && pRollS.combo.pierceShield) && !battle.chiliActive;
+    const hueMultS = battle.playerHueIronActive ? 1.35 : 1.0;
+    const huePostureS = battle.playerHueIronActive ? 2 : 0;
+    const bronzeMult = (hasEnemyPotential('bronze_seal') && !battle.playerHueIronActive) ? 0.85 : 1.0;
+    battle.playerHueIronActive = false;
+    const themeOkS = gym.themeRule ? cardMatchesSpecialistTheme(card, gym, battle.activeSixTone) : true;
+    const themeMultS = gym.themeRule ? (themeOkS ? 1.35 : 0.75) : 1.0;
+    if (gym.themeRule && !themeOkS) toast(`💡 ${gym.themeRule.tip}`);
+    const effChiliS = battle.chiliActive ? 1.45 : 1.0;
     const diceCritS = (isMissionHit || hasWeak) ? (1 + pRollS.critBonus) : 1.0;
     const pwr = getCardPower(cid, true);
+    const rawBonusS = (isMissionHit ? 1.6 : 1.0) * (hasWeak ? 1.3 : 1.0) * resonanceMult * favMult * breakMult * dragonMult * effChiliS * hbAtk.atkMult * (gym.specialty && Array.isArray(gym.specialty.bonusTones) && ((card.tones || []).some((t) => gym.specialty.bonusTones.includes(t))) ? 1.2 : 1.0) * boardDmgMultS * bronzeMult * hueMultS * themeMultS;
+    const eShieldMultS = battle.enemyShieldTurns > 0 ? 0.65 : 1.0;
     const dmg = Math.max(8, Math.round(
       (pwr + rates.atkBonus * 0.55)
-      * (isMissionHit ? 1.6 : 1.0)
-      * (hasWeak ? 1.3 : 1.0)
-      * resonanceMult
-      * favMult
-      * breakMult
-      * dragonMult
-      * chiliMult
-      * hbAtk.atkMult
-      * (gym.specialty && Array.isArray(gym.specialty.bonusTones) && ((card.tones || []).some((t) => gym.specialty.bonusTones.includes(t))) ? 1.2 : 1.0)
+      * softCapBonus(rawBonusS)
       * (effShielded ? 0.38 : 1.0)
-      * boardDmgMultS
-      * bronzeMult
       * pRollS.diceMult
       * (1 + pRollS.dmgBonus)
       * diceCritS
+      * eShieldMultS
     ));
     const specHitS = !!(gym.specialty && Array.isArray(gym.specialty.bonusTones) && (card.tones || []).some((t) => gym.specialty.bonusTones.includes(t)));
-    const postureDmg = (effShielded || is111S) ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0) + (pRollS.combo?.postureBonus || 0) + pRollS.highPosture;
+    const postureDmg = (effShielded || is111S) ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0) + (themeOkS && gym.themeRule ? 1 : 0) + (pRollS.combo?.postureBonus || 0) + pRollS.highPosture + huePostureS;
     const mainTone = (card.tones && card.tones[0]) || 'ngang';
     const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
     const cardForge = getCardForgeTier(cid);
@@ -3467,7 +3835,156 @@
       return;
     }
 
-    startEnemyClash();
+    runEnemyFaceUpTurn();
+  }
+
+  function runEnemyFaceUpTurn() {
+    if (!battle || battle.finished) return;
+    const gym = getActiveEncounter();
+    const bRef = battle;
+    battle.phase = 'enemy_turn';
+    battle.busyAction = true;
+    battle.slots = [];
+    battle.enemyShieldTurns = Math.max(0, (battle.enemyShieldTurns || 0) - 1);
+    battle.enemyLoadedTurn = false;
+    battle.enemyIgnoreGuard = false;
+    battle.enemyCurseImmune = false;
+    battle.enemyDiceBoost = 0;
+    battle.enemyChiliNext = false;
+
+    const baseN = battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? (Math.random() < 0.5 ? 2 : 3) : battle.isLeague ? 4 : (battle.mode === 'endless' && battle.wave >= 7 ? 4 : 3);
+    const pool = (gym.allowedCards || []).filter((id) => CARDS_MAP[id]);
+    const mistakeRate = getNpcMistakeRate(gym);
+    const plan = [];
+    for (let i = 0; i < baseN; i++) {
+      const cid = pool.length ? pool[Math.floor(Math.random() * pool.length)] : DATA.CARDS[0].id;
+      plan.push({ kind: 'word', cardId: cid, isGood: Math.random() >= mistakeRate });
+    }
+    const bPool = (DATA.ENEMY_BOOSTER_POOLS && DATA.ENEMY_BOOSTER_POOLS[battle.regionId]) || [];
+    const bChance = battle.mode === 'subboss' ? 0.15 : battle.mode === 'specialist' ? 0.25 : battle.isLeague ? 0.40 : battle.mode === 'endless' ? Math.min(0.48, 0.20 + battle.wave * 0.025) : 0.32;
+    let enemyBoosterId = null;
+    if (bPool.length && Math.random() < bChance) {
+      enemyBoosterId = bPool[Math.floor(Math.random() * bPool.length)];
+      plan.push({ kind: 'booster', boosterId: enemyBoosterId });
+      if (enemyBoosterId === 'bst_phin_surge') {
+        const extraId = pool.length ? pool[Math.floor(Math.random() * pool.length)] : DATA.CARDS[0].id;
+        plan.push({ kind: 'word', cardId: extraId, isGood: true });
+      }
+    }
+
+    battle.enemyTurnShown = [];
+    battle.enemyTurnPlannedCount = plan.length;
+    battle.enemyTurnProgress = 0;
+    battle.enemyTurnTimers = [];
+    patchBattleUI();
+
+    plan.forEach((entry, idx) => {
+      const tid = setTimeout(() => {
+        if (battle !== bRef || battle.finished || battle.phase !== 'enemy_turn') return;
+        battle.enemyTurnShown.push(entry);
+        battle.enemyTurnProgress = Math.round(((idx + 1) / plan.length) * 100);
+        playSfx(entry.kind === 'booster' ? 'fusionReady' : 'cardFlip');
+        if (entry.kind === 'word' && CARDS_MAP[entry.cardId]) {
+          spawnNpcRevealBurst([{ cardId: entry.cardId, isGood: entry.isGood }], entry.isGood ? 'npc-hit' : 'npc-miss', entry.isGood ? 'Carta Rival ✓' : 'Fallo Rival ✕', CARDS_MAP[entry.cardId].vi);
+        } else if (entry.kind === 'booster' && BOOSTERS_MAP[entry.boosterId]) {
+          const b = BOOSTERS_MAP[entry.boosterId];
+          toast(`★ ${gym.name} usa ${b.icon} ${b.name}: ${b.enemyDesc}`);
+        }
+        patchBattleUI();
+      }, idx * 1000);
+      battle.enemyTurnTimers.push(tid);
+    });
+
+    const resolveTid = setTimeout(() => {
+      if (battle !== bRef || battle.finished || battle.phase !== 'enemy_turn') return;
+      const words = plan.filter((x) => x.kind === 'word');
+      let triggerTrapClash = false;
+
+      if (enemyBoosterId) {
+        if (enemyBoosterId === 'bst_lotus_tea') {
+          const h = Math.round(battle.enemyMaxHp * 0.08);
+          battle.enemyHp = Math.min(battle.enemyMaxHp, battle.enemyHp + h);
+        } else if (enemyBoosterId === 'bst_jade_bell') triggerTrapClash = true;
+        else if (enemyBoosterId === 'bst_street_chili') battle.enemyChiliNext = true;
+        else if (enemyBoosterId === 'bst_lantern_veil') battle.enemyShieldTurns = 1;
+        else if (enemyBoosterId === 'bst_silk_swap') {
+          const badW = words.find((w) => !w.isGood);
+          if (badW) badW.isGood = true;
+        } else if (enemyBoosterId === 'bst_bay_compass') battle.enemyLoadedTurn = true;
+        else if (enemyBoosterId === 'bst_hue_iron') battle.enemyIgnoreGuard = true;
+        else if (enemyBoosterId === 'bst_imperial_ward') battle.enemyCurseImmune = true;
+        else if (enemyBoosterId === 'bst_dragon_seal') { battle.enemyDiceBoost = 0.20; battle.bossCharge = Math.min(3, battle.bossCharge + 1); }
+      }
+
+      const goodCount = words.filter((w) => w.isGood).length;
+      const badCount = words.filter((w) => !w.isGood).length;
+      if (goodCount === 0) {
+        battle.posture = Math.max(0, battle.posture - 1);
+        battle.nextBonusEnergy = (battle.nextBonusEnergy || 0) + 1;
+        playSfx('error');
+        triggerFx('¡FALLO!', 'eff', 'parry', '😅 ¡TURNO FALLIDO! +1⚡', 'fusion', null);
+        toast(`😅 ${gym.name} falló todas sus cartas. +1⚡ en tu próximo turno.`);
+        battle.busyAction = false;
+        battle.playerVeilActive = false;
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) triggerPostureBreak(gym);
+        startNewPlayerAssault();
+        return;
+      }
+
+      const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+      const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
+      const phaseMult = battle.phase2Active ? 1.15 : 1.0;
+      const missPenalty = Math.max(0.45, 1 - badCount * 0.18);
+      const eRoll = rollDicePool(battle.enemyDice, {
+        loadedDice: hasEnemyPotential('loaded_dice') || battle.enemyLoadedTurn,
+        imperialAura: hasEnemyPotential('imperial_aura'),
+        confused: battle.enemyConfusedTurns > 0,
+        curseImmune: battle.enemyCurseImmune,
+        isEnemy: true,
+      });
+      if (battle.enemyConfusedTurns > 0) battle.enemyConfusedTurns -= 1;
+      const pDef = rollDicePool(getPlayerEquippedDice(), { guardActive: battle.guardActive });
+      const eCurseTxt = battle.enemyCurseImmune ? '' : applyEnemyCurseIfNeeded(gym, eRoll);
+      const echoMult = battle.enemyToneEchoArmed ? 1.2 : 1.0;
+      battle.enemyToneEchoArmed = false;
+      const chiliE = battle.enemyChiliNext ? 1.35 : 1.0;
+      const rawBase = gym.enemyAtk * 0.88 * diff.enemyAtkMult * phaseMult * waveScale * missPenalty * chiliE * (1 + battle.enemyDiceBoost) * echoMult * eRoll.diceMult * (1 - pDef.defMit);
+      let dmg = Math.max(5, Math.round(rawBase));
+      let guardNotes = [];
+      if (battle.playerVeilActive) { dmg = Math.max(3, Math.round(dmg * 0.55)); guardNotes.push('🏮 Velo'); battle.playerVeilActive = false; }
+      if (battle.playerYinYangGuard) { dmg = Math.max(3, Math.round(dmg * 0.70)); guardNotes.push('☯'); battle.playerYinYangGuard = false; }
+      if (battle.guardActive) {
+        const gMult = battle.enemyIgnoreGuard ? 0.70 : 0.40;
+        dmg = Math.max(3, Math.round(dmg * gMult));
+        guardNotes.push('🛡');
+        battle.guardActive = false;
+      }
+
+      playDiceSequence({ compact: true, enemyRoll: eRoll, playerRoll: pDef, sub: `Rival ${goodCount}✓/${badCount}✕${guardNotes.length ? ' · ' + guardNotes.join(' ') : ''}${eCurseTxt}` }, () => {
+        if (battle !== bRef || battle.finished) return;
+        battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+        battle.playerHp = Math.max(0, battle.playerHp - dmg);
+        battle.bossCharge = Math.min(3, battle.bossCharge + 1);
+        playSfx('hit');
+        animateSpriteLunge('enemy-sprite', false);
+        animateSpriteHit('player-sprite', true);
+        FX.burstArena(false, ['#ff5c5c', '#ffd24c'], 16);
+        triggerFx(`-${dmg}`, 'enemy', 'slash', `${goodCount}✓ ${badCount ? badCount + '✕' : ''}${guardNotes.join('')}`, 'enemy', null);
+        battle.busyAction = false;
+        if (battle.playerHp <= 0) {
+          handleDefeat(gym);
+          patchBattleUI();
+          return;
+        }
+        if ((triggerTrapClash || (battle.bossCharge >= 3 && gym.trapRate > 0)) && !battle.noAids) {
+          battle.bossCharge = 0;
+          startEnemyClash();
+          return;
+        }
+        startNewPlayerAssault();
+      });
+    }, plan.length * 1000 + 350);
+    battle.enemyTurnTimers.push(resolveTid);
   }
 
   function triggerNpcCounterattack(gym, npcOnTable, wasMissionHit) {
@@ -3979,67 +4496,19 @@
       const now = Date.now();
       const arena = document.getElementById('arena-box');
 
-      // Active Beam Struggle Clash timer
-      if (battle.phase === 'clash' && battle.clash && !battle.clash.resolved && !battle.clashFeedback) {
-        if (now < (battle.clash.pausedUntil || 0)) return;
-        const elapsed = Math.max(0, now - battle.clash.startedAt);
-        const progress = Math.min(1, elapsed / battle.clash.durMs);
-        const ratio = 0.56 - progress * 0.42;
-        FX.setClashRatio(ratio);
-        updateClashHum(progress);
-        const meterFill = document.getElementById('clash-meter-fill');
-        if (meterFill) {
-          meterFill.style.width = `${Math.max(0, (1 - progress) * 100).toFixed(1)}%`;
-          meterFill.classList.toggle('hot', progress >= 0.68);
-        }
-        if (progress >= 0.72) {
-          const tickB = Math.floor(progress * 15);
-          if (tickB !== lastAtbTickStep) { lastAtbTickStep = tickB; playTick(true); }
-        }
-        if (progress >= 1) {
-          resolveClashChoice(-1);
-        }
-        return;
-      }
-
-      // Gentle player-phase pressure ATB
-      if (battle.phase !== 'player' || battle.busyAction) return;
-      const fill = document.getElementById('enemy-atb-fill');
+      // v10.0 Pure Turn-Based Mode: NO player timer & NO clash panic timeout!
       const isFrozen = now < (battle.freezeUntil || 0);
       if (arena) arena.classList.toggle('arena-frozen', isFrozen);
-      if (fill) fill.classList.toggle('frozen', isFrozen);
-      if (isFrozen || battle.breakStunned || now < (battle.pauseUntil || 0)) return;
-
-      const gym = getActiveEncounter();
-      const bellSlow = 1 + (state.relics.goldBell || 0) * 0.14;
-      const diffAddSec = state.difficulty === 'aprendiz' ? 4 : state.difficulty === 'maestro' ? -2.5 : 0;
-      const phaseSpeedMult = battle.phase2Active ? 0.88 : 1.0;
-      const tigerMult = (hasEnemyPotential('tiger_pulse') && battle.enemyHp < battle.enemyMaxHp * 0.5) ? 0.88 : 1.0;
-      const effectiveSec = Math.max(5.8, ((gym.atbSec || 14) + 5 + diffAddSec) * bellSlow * phaseSpeedMult * tigerMult);
-      battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
+      const fill = document.getElementById('enemy-atb-fill');
       if (fill) {
-        fill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
-        fill.classList.toggle('hot', battle.enemyAtb >= 74);
-      }
-      if (arena) arena.classList.toggle('arena-danger', battle.enemyAtb >= 76);
-
-      if (battle.npcDuel && !battle.npcDuel.revealed && battle.npcDuel.placed < battle.npcDuel.plan.length) {
-        const nextThr = battle.npcDuel.thresholds[battle.npcDuel.placed];
-        if (typeof nextThr === 'number' && battle.enemyAtb >= nextThr) {
-          battle.npcDuel.placed += 1;
-          playSfx('cardPick');
-          spawnNpcFaceDownFlight();
-          renderNpcPlayBar();
+        fill.classList.toggle('frozen', isFrozen);
+        if (battle.phase === 'enemy_turn') {
+          fill.style.width = `${battle.enemyTurnProgress || 0}%`;
+          fill.classList.add('hot');
+        } else {
+          fill.style.width = battle.breakStunned ? '0%' : '100%';
+          fill.classList.remove('hot');
         }
-      }
-
-      if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn && battle.mission && !battle.mission.audioOnly) {
-        battle.tauntShownForTurn = true;
-        const t = gym.taunts ? gym.taunts[Math.floor(Math.random() * gym.taunts.length)] : [{ vi: 'Nhanh lên!', es: '¡date prisa!' }];
-        showBossSpeech(t, { stepMs: 210, holdMs: 1650 });
-      }
-      if (battle.enemyAtb >= 100) {
-        resolveNpcCardAttack();
       }
     }, 100);
   }
@@ -5089,11 +5558,12 @@
     }
 
     const atbLbl = document.getElementById('enemy-atb-lbl');
-    if (atbLbl) atbLbl.textContent = isFrozen ? '❄' : battle.breakStunned ? '💫' : isClash ? '⚔' : 'ATB';
+    if (atbLbl) atbLbl.textContent = isFrozen ? '❄' : battle.breakStunned ? '💫' : isClash ? 'DEF' : battle.phase === 'enemy_turn' ? 'RIVAL' : 'TURNO';
     const atbFill = document.getElementById('enemy-atb-fill');
     if (atbFill) {
-      atbFill.style.width = `${isClash ? 100 : battle.enemyAtb.toFixed(1)}%`;
-      atbFill.className = `atb-fill ${isFrozen ? 'frozen' : isClash || battle.enemyAtb >= 74 ? 'hot' : ''}`;
+      const barPct = battle.phase === 'enemy_turn' ? (battle.enemyTurnProgress || 0) : battle.breakStunned ? 0 : 100;
+      atbFill.style.width = `${barPct}%`;
+      atbFill.className = `atb-fill ${isFrozen ? 'frozen' : battle.phase === 'enemy_turn' || isClash ? 'hot' : ''}`;
     }
 
     const eStatus = document.getElementById('enemy-status');
@@ -5416,19 +5886,45 @@
       return;
     }
 
-    // ---- PHASE 1: TACTICAL PLAYER ASSAULT (6 Cards, Free Fusion, Guard, Redraw) ----
+    // ---- PHASE 1: TACTICAL PLAYER ASSAULT (Pure Turn-Based, Balatro×Magic UI) ----
     const m = battle.mission;
+    if (m && m.kind === 'contrast' && m.trap) {
+      const specLbl = gym.themeRule ? `${gym.themeRule.label}` : 'CONTRASTE TEMÁTICO';
+      promptSlot.innerHTML = `<div class="specialty-banner"><strong>🎯 PRUEBA DE ${esc(specLbl.toUpperCase())}</strong> · Acierta ×1.45 y -2 Postura</div>
+      <div class="prompt-card contrast-prompt">
+        <div class="prompt-header">
+          <span class="prompt-type-lbl">🎧 PAR MÍNIMO · 1⚡</span>
+          <div class="prompt-inline-audio">
+            <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
+            <button type="button" class="audio-btn slow" id="btn-prompt-slow">🐢</button>
+          </div>
+        </div>
+        <p class="prompt-target">${esc(m.trap.prompt)}</p>
+      </div>`;
+      const paC = document.getElementById('btn-prompt-audio');
+      const psC = document.getElementById('btn-prompt-slow');
+      if (paC) paC.onclick = () => playNeuralAudio(m.answer.audio, 1.0, paC, m.answer.vi);
+      if (psC) psC.onclick = () => playNeuralAudio(m.answer.audio, 0.72, psC, m.answer.vi);
+      traySlot.innerHTML = `<div class="fusion-tray contrast-tray"><div class="tray-head"><span class="tray-status-txt">🎯 Toca la opción exacta (sin límite de tiempo)</span><span class="energy-orbs">${Array.from({ length: Math.max(battle.turnEnergyStart, battle.energy) }).map((_, i) => `<span class="e-orb ${i < battle.energy ? 'lit' : ''}">⚡</span>`).join('')}</span></div>${itemBeltHtml}</div>`;
+      traySlot.querySelectorAll('[data-use-item]').forEach((btn) => { btn.onclick = () => useBattleItem(btn.dataset.useItem); });
+      handSlot.innerHTML = `<div class="contrast-grid">${m.trap.options.map((opt, idx) => `<button type="button" class="contrast-pad" data-contrast-idx="${idx}">${renderMiniToneSvg(opt.tone)}<span class="cp-vi">${esc(opt.vi)}</span><span class="cp-sub">${DATA.TONES[opt.tone]?.mark || ''} ${esc(DATA.TONES[opt.tone]?.name || '')}</span></button>`).join('')}</div>`;
+      handSlot.querySelectorAll('[data-contrast-idx]').forEach((btn) => {
+        btn.onclick = () => resolveSpecialistContrast(Number(btn.dataset.contrastIdx));
+      });
+      return;
+    }
+
     let promptLabel = `⚔ ASALTO · T${battle.turn}`;
     let promptText = 'Elige tus cartas o arma una frase libre';
     let promptAudio = '';
     let promptFallback = '';
     if (m && m.kind === 'recipe' && m.recipe) {
       if (battle.noAids) {
-        promptLabel = `🇪🇸→🇻🇳 INTENCIÓN (${m.recipe.cards.length}) · ×1.75`;
+        promptLabel = `🇪🇸→🇻🇳 INTENCIÓN (${m.recipe.cards.length}) · ×1.45`;
         promptText = `Di en vietnamita: «${m.recipe.spoken}»`;
         promptAudio = '';
       } else {
-        promptLabel = m.audioOnly ? `🎧 SIN AYUDAS (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
+        promptLabel = m.audioOnly ? `🎧 SIN AYUDAS (${m.recipe.cards.length}) · ×1.45` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.45`;
         promptText = m.audioOnly ? 'Escucha y forma la frase vietnamita:' : `«${m.recipe.spoken}»`;
         promptAudio = m.recipe.audio;
       }
@@ -5446,8 +5942,9 @@
       promptFallback = m.card.vi;
     }
 
+    const specExtraTone = (gym.themeRule && gym.themeRule.kind === 'six_tones') ? ` · TONO: ${(DATA.TONES[battle.activeSixTone]?.name || '').toUpperCase()}` : '';
     const specBannerHtml = gym.specialty
-      ? `<div class="specialty-banner"><strong>${esc(gym.specialty.tag)}</strong> · ${esc(gym.specialty.tip)}</div>`
+      ? `<div class="specialty-banner"><strong>${esc(gym.specialty.tag)}${specExtraTone}</strong> · ${esc(gym.specialty.tip)}</div>`
       : '';
     promptSlot.innerHTML = `${specBannerHtml}<div class="prompt-card ${battle.noAids ? 'inverse-intent' : ''}">
       <div class="prompt-header">
@@ -5463,33 +5960,40 @@
     if (pa && promptAudio) pa.onclick = () => { pauseAtbBrief(2500); playNeuralAudio(promptAudio, 1.0, pa, promptFallback); };
     if (ps && promptAudio) ps.onclick = () => { pauseAtbBrief(2500); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
 
-    const matched = battle.slots.length >= 2 ? findExactRecipe(battle.slots) : null;
-    const isInvalidFusion = battle.slots.length >= 2 && !matched;
-    const resTone = battle.slots.length >= 1 ? computeToneSynergy(battle.slots) : null;
+    const preview = computeLivePreview(gym);
+    const matched = preview.matched;
+    const isInvalidFusion = preview.isInvalid;
     const energyOrbs = Array.from({ length: Math.max(battle.turnEnergyStart, battle.energy) }).map((_, i) =>
       `<span class="e-orb ${i < battle.energy ? 'lit' : ''}">⚡</span>`
     ).join('');
     const maxSlots = 4;
 
-    traySlot.innerHTML = `<div class="fusion-tray ${matched ? 'fusion-ready' : isInvalidFusion ? 'is-invalid' : ''}">
+    traySlot.innerHTML = `<div class="fusion-tray balatro-dock ${matched ? 'fusion-ready' : isInvalidFusion ? 'is-invalid' : ''}">
       <div class="tray-head">
-        <span class="tray-status-txt">${matched ? `🔥 ${esc(matched.vi)} (${matched.powerMult}×)` : isInvalidFusion ? '⚠️ Sin frase · 🎲 Dado del Caos' : resTone ? `✨ Res. ${DATA.TONES[resTone].name} ×1.25` : battle.chiliActive ? '🔥 Chile ×2 armado' : 'Libre o Fusión (2–4)'}</span>
+        <div class="balatro-calc">
+          <span class="bc-kind">${isInvalidFusion ? '⚠️' : matched ? '🔥' : '⚔'} ${esc(preview.kind)}</span>
+          <span class="bc-chips">⚔ ${preview.chips}</span>
+          <span class="bc-x">×</span>
+          <span class="bc-mult ${isInvalidFusion ? 'is-chaos' : matched ? 'is-hot' : ''}">${isInvalidFusion ? 'CAOS' : preview.mult.toFixed(1)}</span>
+        </div>
         <span class="energy-orbs">${energyOrbs}</span>
       </div>
       <div class="tray-slots" style="grid-template-columns:repeat(${maxSlots},1fr)">
         ${Array.from({ length: maxSlots }).map((_, idx) => {
           const cid = battle.slots[idx];
-          if (cid) {
-            return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : isInvalidFusion ? 'invalid-slot' : ''}" data-remove-slot="${idx}">${esc(CARDS_MAP[cid].vi)}</button>`;
+          if (cid && CARDS_MAP[cid]) {
+            const tId = (CARDS_MAP[cid].tones && CARDS_MAP[cid].tones[0]) || 'ngang';
+            const tCol = (DATA.TONES[tId] && DATA.TONES[tId].color) || '#d4a03a';
+            return `<button type="button" class="tray-slot mtg-slot filled ${matched ? 'recipe-glow' : isInvalidFusion ? 'invalid-slot' : ''}" data-remove-slot="${idx}"><i class="slot-tone-dot" style="background:${tCol}"></i>${esc(CARDS_MAP[cid].vi)}</button>`;
           }
-          return `<div class="tray-slot">${idx + 1}</div>`;
+          return `<div class="tray-slot mtg-slot">${idx + 1}</div>`;
         }).join('')}
       </div>
       <div class="tray-actions tactical-actions">
-        <button type="button" class="btn ${isInvalidFusion ? 'btn-crimson' : 'btn-arcade'} btn-sm" id="btn-attack" ${battle.slots.length && !battle.busyAction ? '' : 'disabled'}>${matched ? '🔥 Fusión' : isInvalidFusion ? '🎲 ¡Forzar!' : '⚔ Atacar'}</button>
-        <button type="button" class="btn ${battle.guardActive ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-guard" ${battle.guardActive || battle.energy < 1 || battle.busyAction ? 'disabled' : ''}>🛡 ${battle.guardActive ? 'ON' : '1⚡'}</button>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-redraw" ${(!battle.dragonTurns && battle.energy < 1) || battle.busyAction ? 'disabled' : ''}>🔄 ${battle.dragonTurns ? '0' : '1⚡'}</button>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-end-turn" ${battle.busyAction ? 'disabled' : ''}>Fin →</button>
+        <button type="button" class="btn ${isInvalidFusion ? 'btn-crimson' : 'btn-arcade'} btn-sm btn-3d" id="btn-attack" ${battle.slots.length && !battle.busyAction ? '' : 'disabled'}>${matched ? `🔥 Fusión ${preview.cost}⚡` : isInvalidFusion ? '🎲 ¡Forzar!' : '⚔ Jugar 1⚡'}</button>
+        <button type="button" class="btn ${battle.guardActive ? 'btn-primary' : 'btn-soft'} btn-sm btn-3d" id="btn-guard" ${battle.guardActive || battle.energy < 1 || battle.busyAction ? 'disabled' : ''}>🛡 ${battle.guardActive ? 'ON' : '1⚡'}</button>
+        <button type="button" class="btn btn-soft btn-sm btn-3d" id="btn-redraw" ${(!battle.dragonTurns && battle.energy < 1) || battle.busyAction ? 'disabled' : ''}>🔄 ${battle.dragonTurns ? '0' : '1⚡'}</button>
+        <button type="button" class="btn btn-gold btn-sm btn-3d" id="btn-end-turn" ${battle.busyAction ? 'disabled' : ''}>Fin ⏭</button>
       </div>
       ${itemBeltHtml}
     </div>`;
@@ -5498,13 +6002,19 @@
     handSlot.dataset.dealKey = String(battle.dealKey);
     handSlot.innerHTML = `<div class="hand-grid tactical-6">
       ${battle.hand.map((cid, i) => {
+        if (BOOSTERS_MAP[cid]) {
+          const bLvl = (state.boosters && state.boosters[cid]?.lvl) || 1;
+          return renderBoosterHandCard(BOOSTERS_MAP[cid], bLvl, isFreshDeal ? i : null);
+        }
         const card = CARDS_MAP[cid];
+        if (!card) return '';
         const selectedIdx = battle.slots.indexOf(cid);
         return renderWordCard(card, {
           selectedIdx,
           hideHint: hideHints,
           noAids: !!battle.noAids,
           inBattle: true,
+          themeGym: gym.themeRule ? gym : null,
           lanternHighlight: battle.lanternTargetId === cid,
           weakHit: card.type === activeWeak,
           eliminated: battle.eliminatedIds.includes(cid),
@@ -5512,6 +6022,9 @@
         });
       }).join('')}
     </div>`;
+    handSlot.querySelectorAll('[data-booster-id]').forEach((btn) => {
+      btn.onclick = () => activatePlayerBooster(btn.dataset.boosterId);
+    });
 
     document.getElementById('btn-attack').onclick = submitBattleAttack;
     document.getElementById('btn-guard').onclick = useGuardStance;
@@ -6171,31 +6684,48 @@
   function renderDeckView(main) {
     const ownedCount = Object.keys(state.cards).length;
     const mergeReadyCount = DATA.CARDS.filter((c) => canMergeCard(c.id)).length;
+    const boostersList = DATA.DECK_BOOSTERS || [];
+    const ownedBoosters = Object.keys(state.boosters || {}).filter((id) => BOOSTERS_MAP[id] && (state.boosters[id]?.qty || 0) > 0).length;
     const filtered = deckFilter === 'all'
       ? DATA.CARDS
       : deckFilter === 'merge'
         ? DATA.CARDS.filter((c) => canMergeCard(c.id))
-        : DATA.CARDS.filter((c) => c.type === deckFilter);
+        : deckFilter === 'boosters'
+          ? []
+          : DATA.CARDS.filter((c) => c.type === deckFilter);
+
+    const gridHtml = deckFilter === 'boosters'
+      ? `<div class="deck-grid boosters-grid">${boostersList.map((b) => {
+          const info = (state.boosters && state.boosters[b.id]) || null;
+          const has = !!(info && info.qty > 0);
+          return `<div class="booster-dex-card ${has ? 'owned' : 'locked'}" style="--bst-color:${esc(b.color)}">
+            <div class="bst-strip"><span class="bst-tag">${has ? `Nv.${info.lvl} · ×${info.qty}` : esc(b.rarity.toUpperCase())}</span><span class="bst-cost">${has ? '0⚡' : '🔒'}</span></div>
+            <div class="bst-icon">${b.icon}</div>
+            <div class="bst-name">${esc(b.name)}</div>
+            <div class="bst-vi">${esc(b.viName)}</div>
+            <div class="bst-desc">${esc(has ? b.playerDesc : `${b.playerDesc} · Sale en sobres`)}</div>
+          </div>`;
+        }).join('')}</div>`
+      : `<div class="deck-grid">${filtered.map((card) => renderWordCard(card)).join('')}</div>`;
 
     main.innerHTML = `<div class="view-pad">
       <div class="section-head">
         <div>
           <h2 class="section-title">Mi Mazo</h2>
-          <p class="section-sub">${ownedCount}/${DATA.CARDS.length} cartas · ⭐ Favorita da +15% daño de tipo y +2₫</p>
+          <p class="section-sub">${ownedCount}/${DATA.CARDS.length} cartas · ${ownedBoosters}/${boostersList.length} potenciadores · ⭐ Favorita +15%</p>
         </div>
       </div>
 
       <div class="filter-strip">
-        <button type="button" class="filter-pill ${deckFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (36)</button>
+        <button type="button" class="filter-pill ${deckFilter === 'all' ? 'active' : ''}" data-filter="all">Todas (${DATA.CARDS.length})</button>
+        <button type="button" class="filter-pill ${deckFilter === 'boosters' ? 'active' : ''}" data-filter="boosters" style="border-color:#9e5cff">✨ Potenc. (${ownedBoosters}/${boostersList.length})</button>
         ${mergeReadyCount > 0 ? `<button type="button" class="filter-pill ${deckFilter === 'merge' ? 'active' : ''}" data-filter="merge" style="border-color:#d89617">★ Fusionables (${mergeReadyCount})</button>` : ''}
         ${Object.values(DATA.TYPES).map((t) => `
           <button type="button" class="filter-pill ${deckFilter === t.id ? 'active' : ''}" data-filter="${t.id}">${t.icon} ${esc(t.name)}</button>
         `).join('')}
       </div>
 
-      <div class="deck-grid">
-        ${filtered.map((card) => renderWordCard(card)).join('')}
-      </div>
+      ${gridHtml}
     </div>`;
 
     main.querySelectorAll('[data-filter]').forEach((btn) => {
@@ -7159,6 +7689,25 @@
       pulled.push({ card: chosen, isNew, mergeReadyNow: !isNew && canMergeCard(chosen.id) });
     }
 
+    // v10.0 Bonus Deck Booster drop (never replaces vocabulary cards!)
+    let bonusBooster = null;
+    const bChance = pack.id === 'pack_dragon' ? 0.45 : pack.id === 'pack_sage' ? 0.28 : 0.15;
+    if (DATA.DECK_BOOSTERS && DATA.DECK_BOOSTERS.length && Math.random() < bChance) {
+      const rarityOk = pack.id === 'pack_dragon'
+        ? ['rare', 'epic', 'legendary']
+        : pack.id === 'pack_sage'
+          ? ['common', 'rare', 'epic']
+          : ['common', 'rare'];
+      const bPool = DATA.DECK_BOOSTERS.filter((b) => rarityOk.includes(b.rarity));
+      const pickB = (bPool.length ? bPool : DATA.DECK_BOOSTERS)[Math.floor(Math.random() * (bPool.length ? bPool.length : DATA.DECK_BOOSTERS.length))];
+      if (!state.boosters) state.boosters = {};
+      const prev = state.boosters[pickB.id] || { qty: 0, lvl: 1 };
+      const nextQty = prev.qty + 1;
+      const nextLvl = Math.min(5, 1 + Math.floor(nextQty / 2));
+      state.boosters[pickB.id] = { qty: nextQty, lvl: nextLvl };
+      bonusBooster = { booster: pickB, isNew: prev.qty === 0, lvl: nextLvl };
+    }
+
     persist();
     updateHud();
     render();
@@ -7225,6 +7774,7 @@
               </button>`;
             }).join('')}
           </div>
+          ${bonusBooster ? `<div class="pack-bonus-booster" style="--bst-color:${esc(bonusBooster.booster.color)}"><strong>${bonusBooster.isNew ? '✨ ¡POTENCIADOR NUEVO!' : '⬆ ¡POTENCIADOR MEJORADO!'}</strong> ${bonusBooster.booster.icon} ${esc(bonusBooster.booster.name)} (Nv.${bonusBooster.lvl}) · <span>${esc(bonusBooster.booster.shortEff)}</span></div>` : ''}
           <div style="font-size:11px;color:#55483a;text-align:center;margin-bottom:10px">Bono: +${pack.essenceBonus} ◈ · Toca de nuevo una carta para inspeccionarla</div>
           <div style="display:flex;gap:8px">
             <button type="button" class="btn btn-soft btn-sm" id="btn-flip-all" style="flex:1">Voltear todas</button>
@@ -7383,7 +7933,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 9.0 · Dados, Caos, Taller &amp; Potenciales</div>
+      <div class="version-stamp">VietCards Dojo · Versión 10.0 · Balatro×Magic, Por Turnos &amp; Especialistas</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

@@ -24,26 +24,41 @@ const appState = {
     showRetreatModal: false,
     playingSrc: '',
     dieRolling: false,
+    animateStage: false,
+    animateResult: false,
+    animateModal: false,
   },
 };
+
+function syncAudioButtons() {
+  if (!root) return;
+  const buttons = root.querySelectorAll('[data-action="play-audio"]');
+  for (const btn of buttons) {
+    const matches = Boolean(appState.ui.playingSrc) && btn.dataset.src === appState.ui.playingSrc;
+    btn.classList.toggle('is-playing', matches);
+  }
+}
 
 function render() {
   if (!root) return;
   if (!appState.battle) {
     root.innerHTML = renderLobby(appState.rivals);
-    return;
+  } else {
+    root.innerHTML = renderBattleScreen(appState.battle, appState.ui);
   }
-  root.innerHTML = renderBattleScreen(appState.battle, appState.ui);
+  appState.ui.animateStage = false;
+  appState.ui.animateResult = false;
+  appState.ui.animateModal = false;
 }
 
 function triggerAudio(src) {
   if (!src) return;
   appState.ui.playingSrc = src;
-  render();
+  syncAudioButtons();
   playClip(src, () => {
     if (appState.ui.playingSrc === src) {
       appState.ui.playingSrc = '';
-      render();
+      syncAudioButtons();
     }
   });
 }
@@ -54,6 +69,9 @@ function startBattle(rivalId) {
   appState.battle = createBattle(rival);
   appState.ui.showRetreatModal = false;
   appState.ui.dieRolling = false;
+  appState.ui.animateStage = true;
+  appState.ui.animateResult = false;
+  appState.ui.animateModal = false;
   playSfx('tap');
   render();
 }
@@ -94,6 +112,7 @@ function handleAction(action, target) {
     case 'play-phrase': {
       const result = playPhrase(battle);
       if (!result) return;
+      appState.ui.animateResult = true;
       if (battle.phase === 'victory') {
         playSfx('victory');
       } else if (result.kind === 'hit') {
@@ -111,6 +130,7 @@ function handleAction(action, target) {
     case 'go-rival-turn':
       if (battle.phase !== 'player_result') return;
       startRivalTurn(battle);
+      appState.ui.animateStage = true;
       playSfx('tap');
       render();
       if (battle.rivalAttack && battle.rivalAttack.audio) {
@@ -120,6 +140,7 @@ function handleAction(action, target) {
     case 'pick-defense': {
       const def = resolveDefense(battle, target.dataset.optionId);
       if (!def) return;
+      appState.ui.animateResult = true;
       if (battle.phase === 'defeat') playSfx('defeat');
       else playSfx(def.isCorrect ? 'block' : 'weak');
       render();
@@ -128,11 +149,13 @@ function handleAction(action, target) {
     case 'go-player-turn':
       if (battle.phase !== 'rival_result') return;
       advanceToPlayerTurn(battle);
+      appState.ui.animateStage = true;
       playSfx('tap');
       render();
       break;
     case 'open-retreat':
       appState.ui.showRetreatModal = true;
+      appState.ui.animateModal = true;
       render();
       break;
     case 'close-retreat':

@@ -145,7 +145,7 @@ function renderPlayerStage(battle, ui) {
   if (isResult) {
     if (res.kind === 'hit') {
       resultBlock = `
-        <div class="v12-panel v12-result v12-pop" data-action="go-rival-turn">
+        <div class="v12-panel v12-result${ui.animateResult ? ' v12-pop' : ''}" data-action="go-rival-turn">
           <div class="v12-result-top">
             <div class="v12-die-badge">
               <span class="${ui.dieRolling ? 'v12-die-rolling' : ''}" style="display:inline-flex">${icon('die', 22)}</span>
@@ -167,7 +167,7 @@ function renderPlayerStage(battle, ui) {
     } else {
       const fix = res.correction;
       resultBlock = `
-        <div class="v12-result is-weak v12-pop">
+        <div class="v12-result is-weak${ui.animateResult ? ' v12-pop' : ''}">
           <div class="v12-result-top">
             <strong style="color:#FFB7B2">Golpe débil · -${res.dmg} HP</strong>
             ${renderAudioButton(fix.audio, 'Oír', true, ui.playingSrc)}
@@ -187,7 +187,7 @@ function renderPlayerStage(battle, ui) {
   }
 
   return `
-    <div class="v12-stage-player">
+    <div class="v12-stage-player${ui.animateStage ? ' v12-stage-enter' : ''}">
       <section class="v12-paper v12-mission">
         <div class="v12-mission-head">
           <span class="v12-mission-tag">${mission.isRecipe ? 'Construye la frase' : 'Elige la palabra'}</span>
@@ -268,7 +268,7 @@ function renderRivalStage(battle, ui) {
   const isToneQuestion = atk.question.toLowerCase().includes('tono');
 
   return `
-    <div class="v12-stage-rival">
+    <div class="v12-stage-rival${ui.animateStage ? ' v12-stage-enter' : ''}">
       <section class="v12-panel v12-rival-arena">
         <img class="v12-avatar is-lg" src="${escapeHtml(battle.rival.portrait)}" alt="${escapeHtml(battle.rival.name)}" />
         <div>
@@ -329,7 +329,7 @@ function renderRivalStage(battle, ui) {
         isResult
           ? def.isCorrect
             ? `
-              <div class="v12-result is-block v12-pop">
+              <div class="v12-result is-block${ui.animateResult ? ' v12-pop' : ''}">
                 <div class="v12-result-top">
                   <strong style="color:#9EE8D5;display:inline-flex;align-items:center;gap:6px">
                     ${icon('shield', 18)} Bloqueo perfecto · +1 Racha
@@ -343,7 +343,7 @@ function renderRivalStage(battle, ui) {
               </div>
             `
             : `
-              <div class="v12-result is-weak v12-pop">
+              <div class="v12-result is-weak${ui.animateResult ? ' v12-pop' : ''}">
                 <div class="v12-result-top">
                   <strong style="color:#FFB7B2">Golpe directo · -${def.dmg} HP</strong>
                   ${renderAudioButton(def.audio, 'Oír', true, ui.playingSrc)}
@@ -362,10 +362,10 @@ function renderRivalStage(battle, ui) {
   `;
 }
 
-function renderOutcome(battle) {
+function renderOutcome(battle, ui) {
   const won = battle.phase === 'victory';
   return `
-    <section class="v12-paper v12-outcome v12-pop">
+    <section class="v12-paper v12-outcome${ui.animateResult ? ' v12-pop' : ''}">
       <div class="v12-kicker" style="color:${won ? 'var(--lacquer-jade)' : 'var(--lacquer-vermilion)'}">
         ${won ? 'Combate superado' : 'Has caído en el dojo'}
       </div>
@@ -410,10 +410,10 @@ function renderOutcome(battle) {
   `;
 }
 
-function renderRetreatModal() {
+function renderRetreatModal(ui) {
   return `
     <div class="v12-modal-backdrop" role="dialog" aria-modal="true" aria-label="Confirmar retirada">
-      <div class="v12-paper v12-modal v12-pop">
+      <div class="v12-paper v12-modal${ui.animateModal ? ' v12-pop' : ''}">
         <div style="display:flex;align-items:center;gap:8px;color:var(--lacquer-vermilion)">
           ${icon('retreat', 22)}
           <h3 class="v12-serif" style="margin:0;font-size:var(--fs-md);color:var(--lacquer-ink)">¿Retirarte del combate?</h3>
@@ -433,7 +433,7 @@ function renderRetreatModal() {
 export function renderBattleScreen(battle, ui) {
   let body;
   if (battle.phase === 'victory' || battle.phase === 'defeat') {
-    body = renderOutcome(battle);
+    body = renderOutcome(battle, ui);
   } else if (battle.phase === 'rival' || battle.phase === 'rival_result') {
     body = renderRivalStage(battle, ui);
   } else {
@@ -444,7 +444,7 @@ export function renderBattleScreen(battle, ui) {
     <section class="v12-battle">
       ${renderHud(battle)}
       ${body}
-      ${ui.showRetreatModal ? renderRetreatModal() : ''}
+      ${ui.showRetreatModal ? renderRetreatModal(ui) : ''}
     </section>
   `;
 }

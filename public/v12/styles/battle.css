@@ -262,7 +262,10 @@
   flex-direction: column;
   gap: 10px;
   flex: 1;
-  animation: v12Pop 0.28s ease-out;
+}
+
+.v12-stage-enter {
+  animation: v12Pop 0.22s ease-out;
 }
 
 /* Misión en papel dó */

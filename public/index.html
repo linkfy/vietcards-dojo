@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="description" content="Aprende vietnamita jugando: cartas coleccionables, batallas contra profesores líderes, combinación de frases reales, significado literal y coloquial, y audio neuronal." />
-  <meta name="theme-color" content="#0d3529" />
+  <meta name="description" content="Aprende vietnamita jugando: cartas coleccionables, batallas por turnos, frases reales y audio neuronal." />
+  <meta name="theme-color" content="#161110" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black" />
@@ -16,21 +16,22 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Fraunces:opsz,wght@9..144,700;9..144,800&family=Noto+Serif:wght@600;700&display=swap" rel="stylesheet" />
   <title>VietCards Dojo — Vietnamita con Cartas</title>
   <script>
-    window.__VC_UI_V12 = new URLSearchParams(window.location.search).get('ui') === 'v12';
-    if (window.__VC_UI_V12) {
+    window.__VC_UI_V11 = new URLSearchParams(window.location.search).get('ui') === 'v11';
+    if (window.__VC_UI_V11) {
       var tc = document.querySelector('meta[name="theme-color"]');
-      if (tc) tc.setAttribute('content', '#161110');
-      document.write('<link rel="stylesheet" href="v12/styles/tokens.css?v=122" />');
-      document.write('<link rel="stylesheet" href="v12/styles/base.css?v=122" />');
-      document.write('<link rel="stylesheet" href="v12/styles/battle.css?v=122" />');
-    } else {
+      if (tc) tc.setAttribute('content', '#0d3529');
       document.write('<link rel="stylesheet" href="styles.css?v=111" />');
+    } else {
+      document.write('<link rel="stylesheet" href="v12/styles/tokens.css?v=123" />');
+      document.write('<link rel="stylesheet" href="v12/styles/base.css?v=123" />');
+      document.write('<link rel="stylesheet" href="v12/styles/battle.css?v=123" />');
+      document.write('<link rel="stylesheet" href="v12/styles/screens.css?v=123" />');
     }
   </script>
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top compact HUD bar -->
+    <!-- Top compact HUD bar (v11 fallback) -->
     <header id="top-hud" class="top-hud">
       <div class="hud-brand">
         <span class="hud-crest" aria-hidden="true">蓮</span>
@@ -57,22 +58,12 @@
       </div>
     </header>
 
-    <!-- Main vertical scrollable viewport -->
     <main id="main-view" class="main-view" aria-live="polite"></main>
-
-    <!-- Toast notifications -->
     <div id="toast-root" class="toast-root" aria-live="assertive"></div>
-
-    <!-- Cinematic Cut-in Overlay (VS Intro, Phase 2, Dragon Overdrive) -->
     <div id="cutin-root" class="cutin-root hidden" aria-hidden="true"></div>
-
-    <!-- Modal overlay for Card Details, Pack Reveal, Settings Alerts -->
     <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
-
-    <!-- Global Canvas FX layer (confetti, flying coins, tap sparks) -->
     <canvas id="global-fx-canvas" class="global-fx-canvas" aria-hidden="true"></canvas>
 
-    <!-- Bottom Portrait Navigation -->
     <nav id="bottom-nav" class="bottom-nav" aria-label="Navegación principal">
       <button type="button" class="nav-btn active" data-tab="battle" id="nav-battle">
         <span class="nav-ico" aria-hidden="true">
@@ -108,18 +99,18 @@
   </div>
 
   <script>
-    if (window.__VC_UI_V12) {
+    if (window.__VC_UI_V11) {
+      document.write('<script src="data/curriculum.js?v=111"><\/script>');
+      document.write('<script src="sakuga.js?v=111"><\/script>');
+      document.write('<script src="app.js?v=111"><\/script>');
+    } else {
       var appEl = document.getElementById('app');
       if (appEl) {
         appEl.className = 'v12-shell';
         appEl.innerHTML = '<div id="v12-root" class="v12-app"></div>';
       }
       document.write('<script src="data/curriculum.js?v=111"><\/script>');
-      document.write('<script type="module" src="v12/main.js?v=122"><\/script>');
-    } else {
-      document.write('<script src="data/curriculum.js?v=111"><\/script>');
-      document.write('<script src="sakuga.js?v=111"><\/script>');
-      document.write('<script src="app.js?v=111"><\/script>');
+      document.write('<script type="module" src="v12/main.js?v=123"><\/script>');
     }
   </script>
 </body>

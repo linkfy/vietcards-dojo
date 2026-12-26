@@ -154,3 +154,37 @@ export function playSfx(kind) {
     // ignore Web Audio failures
   }
 }
+
+/**
+ * Feedback háptico suave en móvil (tolerante a navegadores sin soporte).
+ * @param {'tap'|'hit'|'crit'|'block'|'weak'|'pack'} kind
+ */
+export function haptic(kind) {
+  if (muted || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    switch (kind) {
+      case 'tap':
+        navigator.vibrate(10);
+        break;
+      case 'hit':
+        navigator.vibrate(18);
+        break;
+      case 'crit':
+        navigator.vibrate([22, 30, 32]);
+        break;
+      case 'block':
+        navigator.vibrate([12, 20, 14]);
+        break;
+      case 'weak':
+        navigator.vibrate([28, 28, 20]);
+        break;
+      case 'pack':
+        navigator.vibrate([16, 24, 16, 24, 28]);
+        break;
+      default:
+        break;
+    }
+  } catch (_) {
+    // ignore vibration permission errors
+  }
+}

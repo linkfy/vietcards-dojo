@@ -1,0 +1,695 @@
+/* VietCards Dojo v12 — Screens & Navigation Shell
+ * Zero !important. Minimum readable font-size: 13px (--fs-xs).
+ */
+
+/* Cabecera global (fuera de batalla) */
+.v12-top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(22, 17, 16, 0.94);
+  border-bottom: 1px solid var(--border-subtle);
+  backdrop-filter: blur(8px);
+}
+
+.v12-brand {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.v12-brand-title {
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.1;
+  color: var(--lacquer-ivory);
+}
+
+.v12-brand-sub {
+  font-size: var(--fs-xs);
+  color: var(--lacquer-gold);
+  font-weight: 600;
+}
+
+.v12-top-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.v12-coin-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(35, 26, 23, 0.95);
+  border: 1px solid var(--border-gold);
+  color: var(--lacquer-gold);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Contenido scrollable fuera de batalla */
+.v12-main {
+  flex: 1;
+  padding: 12px 12px 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v12-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Barra inferior de 4 pestañas (oculta en batalla) */
+.v12-bottom-nav {
+  position: fixed;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 460px;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  padding: 4px 4px max(6px, env(safe-area-inset-bottom));
+  background: rgba(22, 17, 16, 0.97);
+  border-top: 1px solid var(--border-gold);
+}
+
+.v12-nav-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 4px;
+  border: none;
+  border-top: 2px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+
+.v12-nav-item.is-active {
+  color: var(--lacquer-gold);
+  border-top-color: var(--lacquer-gold);
+}
+
+/* Mapa y Submapa */
+.v12-map-card {
+  padding: 10px 10px 6px;
+  border-color: var(--border-gold);
+  background: radial-gradient(circle at 50% 45%, rgba(45, 106, 91, 0.16), rgba(22, 17, 16, 0.98) 72%);
+}
+
+.v12-map-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.v12-map-node {
+  cursor: pointer;
+}
+
+.v12-submap-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v12-submap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v12-submap-title {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--lacquer-ivory);
+}
+
+.v12-submap-focus {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.v12-stage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-stage-row {
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.v12-stage-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v12-stage-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.v12-stage-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-stage-done {
+  display: inline-flex;
+  color: var(--lacquer-jade);
+}
+
+.v12-stage-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-muted-on-paper);
+}
+
+.v12-rival-tag.is-spec {
+  background: rgba(45, 106, 91, 0.16);
+  color: var(--lacquer-jade);
+}
+
+.v12-locked-box {
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed rgba(239, 230, 213, 0.25);
+  text-align: center;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+/* Mazo y Frases */
+.v12-subtabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.v12-subtab {
+  min-height: 42px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-subtab.is-active {
+  border-color: var(--lacquer-gold);
+  background: rgba(181, 43, 36, 0.28);
+  color: var(--lacquer-ivory);
+}
+
+.v12-deck-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.v12-deck-cell {
+  position: relative;
+}
+
+.v12-deck-cell.is-locked .v12-card {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+
+.v12-lvl-badge {
+  position: absolute;
+  top: -7px;
+  left: 8px;
+  z-index: 2;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--lacquer-obsidian);
+  border: 1px solid var(--lacquer-gold);
+  color: var(--lacquer-gold);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-phrase-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-phrase-row {
+  padding: 11px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v12-phrase-row.is-locked {
+  opacity: 0.68;
+}
+
+.v12-phrase-main {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v12-phrase-vi {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.v12-phrase-es {
+  font-size: var(--fs-xs);
+  color: var(--text-muted-on-paper);
+}
+
+.v12-phrase-row.is-locked .v12-phrase-es {
+  color: var(--text-muted);
+}
+
+.v12-phrase-lit {
+  font-size: var(--fs-xs);
+  color: var(--lacquer-vermilion);
+}
+
+.v12-locked-pill {
+  padding: 4px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Modal detalle de carta */
+.v12-card-detail {
+  gap: 12px;
+}
+
+.v12-detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.v12-detail-word-block {
+  text-align: center;
+  padding: 10px 8px;
+  border-radius: var(--radius-sm);
+  background: rgba(30, 24, 21, 0.06);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.v12-detail-word {
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-detail-phonetic {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--lacquer-vermilion);
+}
+
+.v12-detail-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v12-detail-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: var(--fs-sm);
+  color: var(--lacquer-ink);
+}
+
+.v12-detail-lbl {
+  color: var(--text-muted-on-paper);
+  font-weight: 600;
+}
+
+.v12-detail-note {
+  margin: 4px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--text-muted-on-paper);
+  border-top: 1px solid rgba(30, 24, 21, 0.14);
+  padding-top: 8px;
+}
+
+.v12-max-badge {
+  text-align: center;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(45, 106, 91, 0.14);
+  color: var(--lacquer-jade);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-detail-close {
+  background: transparent;
+  color: var(--lacquer-ink);
+  border-color: rgba(30, 24, 21, 0.28);
+}
+
+/* Aldea */
+.v12-res-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 7px;
+}
+
+.v12-res-box {
+  padding: 8px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--fs-sm);
+}
+
+.v12-res-ico {
+  display: inline-flex;
+}
+
+.v12-res-lbl {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.v12-village-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.v12-building-card {
+  padding: 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  justify-content: space-between;
+}
+
+.v12-building-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.v12-building-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(181, 43, 36, 0.12);
+  color: var(--lacquer-vermilion);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v12-building-lvl {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-jade);
+}
+
+.v12-building-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-building-role {
+  font-size: var(--fs-xs);
+  color: var(--text-muted-on-paper);
+}
+
+.v12-building-eff {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--lacquer-vermilion);
+}
+
+.v12-building-btn {
+  background: var(--lacquer-walnut);
+  color: var(--lacquer-ivory);
+  border-color: rgba(30, 24, 21, 0.4);
+}
+
+.v12-max-tag {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-jade);
+  text-align: center;
+}
+
+/* Forja del dado y Amuletos */
+.v12-forge-card,
+.v12-amulets-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--border-gold);
+}
+
+.v12-die-faces {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+
+.v12-die-face {
+  height: 40px;
+  border-radius: 10px;
+  background: var(--lacquer-paper);
+  border: 2px solid var(--lacquer-gold);
+  color: var(--lacquer-ink);
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v12-amulet-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-amulet-row {
+  padding: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.v12-amulet-row.is-equipped {
+  border: 2px solid var(--lacquer-gold);
+}
+
+.v12-amulet-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.v12-amulet-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-amulet-desc {
+  font-size: var(--fs-xs);
+  color: var(--text-muted-on-paper);
+}
+
+/* Tienda de sobres */
+.v12-shop-intro {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v12-pack-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v12-pack-card {
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v12-pack-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.v12-pack-crest {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: rgba(181, 43, 36, 0.14);
+  color: var(--lacquer-vermilion);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.v12-pack-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.v12-parked-note {
+  padding: 10px 12px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.v12-pack-modal {
+  max-width: 390px;
+  border-color: var(--lacquer-gold);
+}
+
+.v12-pack-pulls {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.v12-pull-slot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.v12-pull-slot .v12-card {
+  min-height: 104px;
+  padding: 6px 4px;
+}
+
+.v12-pull-slot .v12-card-word {
+  font-size: 15px;
+}
+
+.v12-pull-badge {
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: rgba(217, 164, 65, 0.22);
+  color: var(--lacquer-gold);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-pull-badge.is-new {
+  background: var(--lacquer-jade);
+  color: var(--lacquer-ivory);
+}
+
+/* Recompensas de victoria en batalla */
+.v12-rewards-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.v12-reward-chip {
+  padding: 5px 10px;
+  border-radius: var(--radius-pill);
+  background: rgba(45, 106, 91, 0.14);
+  border: 1px solid rgba(45, 106, 91, 0.35);
+  color: var(--lacquer-jade);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-reward-chip.is-gold {
+  background: rgba(217, 164, 65, 0.2);
+  border-color: var(--lacquer-gold);
+  color: #8A5B0B;
+}
+
+/* Fase 5 — Juice corto (<= 0.45s) */
+@keyframes v12HitShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-5px); }
+  60% { transform: translateX(5px); }
+}
+
+.v12-hit-shake {
+  animation: v12HitShake 0.26s ease-out;
+}
+
+.v12-status-box.is-crit-ready {
+  border-color: var(--lacquer-gold);
+  box-shadow: 0 0 0 1px var(--lacquer-gold), 0 0 14px rgba(217, 164, 65, 0.35);
+}

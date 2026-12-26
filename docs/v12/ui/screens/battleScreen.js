@@ -124,9 +124,9 @@ function renderHud(battle) {
           </div>
         </div>
 
-        <div class="v12-panel v12-status-box">
+        <div class="v12-panel v12-status-box${battle.streak >= battle.streakMax ? ' is-crit-ready' : ''}">
           <div class="v12-status-line">
-            <span class="v12-status-label is-streak">${icon('streak', 15)} Racha</span>
+            <span class="v12-status-label is-streak">${icon('streak', 15)} Racha${battle.streak >= battle.streakMax ? ' · CRÍT' : ''}</span>
             <span class="v12-hp-num">${battle.streak}/${battle.streakMax}</span>
           </div>
           <div class="v12-meter" aria-label="Barra de racha">
@@ -320,10 +320,10 @@ function renderRivalStage(battle, ui) {
                   <strong style="color:#9EE8D5;display:inline-flex;align-items:center;gap:6px">
                     ${icon('shield', 18)} Bloqueo perfecto · +1 Racha
                   </strong>
-                  <span class="v12-dmg-num">-${def.dmg} HP</span>
+                  <span class="v12-dmg-num">-${def.dmg} HP${def.healed ? ` (+${def.healed})` : ''}</span>
                 </div>
                 <p class="v12-result-text">
-                  «${escapeHtml(def.vi)}» → <strong style="color:var(--lacquer-gold)">${escapeHtml(def.correctLabel)}</strong>. Redujiste el golpe de ${def.baseAtk} a ${def.dmg} HP.
+                  «${escapeHtml(def.vi)}» → <strong style="color:var(--lacquer-gold)">${escapeHtml(def.correctLabel)}</strong>. Redujiste el golpe de ${def.baseAtk} a ${def.dmg} HP${def.healed ? ` y Hoja de Jade curó +${def.healed}` : ''}.
                 </p>
                 <div class="v12-tray-actions">
                   ${renderAudioButton(def.audio, 'Oír', true, ui.playingSrc)}
@@ -334,7 +334,7 @@ function renderRivalStage(battle, ui) {
               </div>
             `
             : `
-              <div class="v12-result is-weak${ui.animateResult ? ' v12-pop' : ''}">
+              <div class="v12-result is-weak${ui.animateResult ? ' v12-pop v12-hit-shake' : ''}">
                 <div class="v12-result-top">
                   <strong style="color:#FFB7B2">Golpe directo · -${def.dmg} HP</strong>
                   ${renderAudioButton(def.audio, 'Oír', true, ui.playingSrc)}
@@ -372,6 +372,12 @@ function renderRivalStage(battle, ui) {
 
 function renderOutcome(battle, ui) {
   const won = battle.phase === 'victory';
+  const rew = ui.lastReward;
+  const matNames = { lacquer: 'Laca', bamboo: 'Bambú', ink: 'Tinta' };
+  const unlockedCard = rew?.unlockedCardId
+    ? (window.VIET_DATA?.CARDS || []).find((c) => c.id === rew.unlockedCardId)
+    : null;
+
   return `
     <section class="v12-paper v12-outcome${ui.animateResult ? ' v12-pop' : ''}">
       <div class="v12-kicker" style="color:${won ? 'var(--lacquer-jade)' : 'var(--lacquer-vermilion)'}">
@@ -381,6 +387,18 @@ function renderOutcome(battle, ui) {
       <p style="margin:0;color:var(--text-muted-on-paper);font-size:var(--fs-sm)">
         ${won ? `Venciste a ${escapeHtml(battle.rival.name)}.` : `${escapeHtml(battle.rival.name)} ganó esta ronda. Repasa las palabras y vuelve a intentarlo.`}
       </p>
+
+      ${
+        won && rew
+          ? `<div class="v12-rewards-row">
+              <span class="v12-reward-chip is-gold">+${rew.dong} ₫</span>
+              <span class="v12-reward-chip">+${rew.wisdom} XP</span>
+              ${rew.material ? `<span class="v12-reward-chip">+${rew.material.qty} ${escapeHtml(matNames[rew.material.id] || rew.material.id)}</span>` : ''}
+              ${rew.badgeName ? `<span class="v12-reward-chip is-gold">${escapeHtml(rew.badgeName)}</span>` : ''}
+              ${unlockedCard ? `<span class="v12-reward-chip is-gold">Carta: ${escapeHtml(unlockedCard.vi)}</span>` : ''}
+            </div>`
+          : ''
+      }
 
       <div class="v12-outcome-stats">
         <div class="v12-stat-pill">
@@ -411,7 +429,7 @@ function renderOutcome(battle, ui) {
       <div class="v12-tray-actions">
         <button type="button" class="v12-btn-primary" data-action="rematch">Revancha</button>
         <button type="button" class="v12-btn-secondary" data-action="exit-lobby" style="color:var(--lacquer-ink);border-color:rgba(30,24,21,0.28);background:transparent">
-          Elegir rival
+          Volver al mapa
         </button>
       </div>
     </section>

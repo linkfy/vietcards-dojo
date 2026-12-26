@@ -1,17 +1,12 @@
 /**
  * VietCards Dojo v12 — Motor puro de batalla por turnos
- * Reglas: 1 dado de poder (1-6 -> x0.8 a x1.5), barra de Racha (0-3),
- * defensa activa en el turno rival y aprendizaje en cada fallo.
+ * Integra todas las regiones (SUBMAPS, GYMS, LEAGUE_BOSSES, Repaso rápido),
+ * niveles de carta, Forja, 1 dado mejorable, Racha (0-3) y hasta 2 Amuletos.
  */
 
-export const DIE_MULTIPLIERS = {
-  1: 0.8,
-  2: 0.9,
-  3: 1.0,
-  4: 1.2,
-  5: 1.35,
-  6: 1.5,
-};
+import { DIE_MULTIPLIERS, getDieFaces, stripEmoji } from '../data/v12Config.js';
+
+export { DIE_MULTIPLIERS };
 
 function getData() {
   const data = window.VIET_DATA;
@@ -58,32 +53,111 @@ export function getRecipeById(id) {
 }
 
 /**
- * Rivales disponibles para el prototipo jugable de Fase 2.
+ * Construye una lista normalizada de las 4 etapas de un submapa.
+ */
+export function getRegionStages(regionId) {
+  const data = getData();
+  const sub = (data.SUBMAPS || []).find((s) => s.id === regionId);
+  const gym = (data.GYMS || []).find((g) => g.id === regionId);
+  if (!sub || !gym) return [];
+
+  const regionOrder = sub.order || gym.order || 1;
+  return (sub.stages || []).map((st, idx) => {
+    const isGym = st.kind === 'gym';
+    const base = isGym ? { ...gym, ...st, kind: 'gym', regionId } : { ...st, regionId };
+    const hpScaled = computeBalancedHp(base.kind, regionOrder, idx);
+    const atkScaled = computeBalancedAtk(base.kind, regionOrder);
+    const trait = isGym
+      ? `Líder · ${base.title} · Sin ayudas`
+      : base.kind === 'specialist'
+      ? stripEmoji(base.specialty?.tag || base.themeRule?.label || base.title)
+      : base.title;
+    return {
+      ...base,
+      regionOrder,
+      hp: hpScaled,
+      enemyAtk: atkScaled,
+      noAids: isGym ? true : Boolean(base.noAids),
+      trait,
+      modeLabel: isGym ? 'Sin ayudas' : base.kind === 'specialist' ? 'Especialista' : 'Discípulo',
+      badgeId: isGym ? gym.id : null,
+      badgeName: isGym ? gym.badge : null,
+    };
+  });
+}
+
+export function getLeagueRivals() {
+  const data = getData();
+  return (data.LEAGUE_BOSSES || []).map((b, idx) => ({
+    ...b,
+    kind: 'league',
+    regionOrder: idx + 1,
+    hp: 360 + idx * 55,
+    enemyAtk: 26 + idx * 2,
+    noAids: true,
+    trait: stripEmoji(b.title || 'Maestro de la Liga Dragón'),
+    modeLabel: 'Liga',
+    badgeId: null,
+    badgeName: null,
+  }));
+}
+
+export function createReviewRival(regionId, save) {
+  const data = getData();
+  const sub = (data.SUBMAPS || []).find((s) => s.id === regionId) || data.SUBMAPS?.[0];
+  const gym = (data.GYMS || []).find((g) => g.id === regionId) || data.GYMS?.[0];
+  const missedIds = Object.entries(save?.missedCards || {})
+    .sort((a, b) => b[1] - a[1])
+    .map(([id]) => id)
+    .filter((id) => Boolean(getCardById(id)))
+    .slice(0, 6);
+  const regionPool = (sub?.reviewCards || gym?.allowedCards || []).filter((id) => Boolean(getCardById(id)));
+  const pool = [...new Set([...missedIds, ...regionPool])].slice(0, 12);
+
+  return {
+    id: `review_${regionId}`,
+    kind: 'review',
+    regionId,
+    regionOrder: sub?.order || 1,
+    name: `Repaso · ${gym?.city || 'Dojo'}`,
+    title: 'Sesión rápida de estudio',
+    city: gym?.city || 'Dojo',
+    portrait: gym?.portrait || 'assets/images/prof_lan.webp',
+    hp: 90,
+    enemyAtk: 14,
+    noAids: false,
+    trait: missedIds.length ? `Refuerza ${missedIds.length} fallos recientes` : 'Práctica rápida de la región',
+    modeLabel: 'Repaso',
+    allowedCards: pool.length >= 4 ? pool : data.CARDS.filter((c) => c.starter).map((c) => c.id),
+    allowedRecipes: sub?.reviewRecipes || gym?.allowedRecipes || [],
+    dropPool: [],
+    rewardDong: 55 + (sub?.order || 1) * 15,
+    rewardWisdom: 45 + (sub?.order || 1) * 12,
+  };
+}
+
+function computeBalancedHp(kind, regionOrder, stageIdx) {
+  const ord = Math.max(1, Math.min(6, regionOrder));
+  if (kind === 'specialist') return 155 + (ord - 1) * 50;
+  if (kind === 'gym') return 190 + (ord - 1) * 58;
+  return 125 + (ord - 1) * 44 + (stageIdx > 0 ? 22 : 0);
+}
+
+function computeBalancedAtk(kind, regionOrder) {
+  const ord = Math.max(1, Math.min(6, regionOrder));
+  if (kind === 'gym') return 20 + (ord - 1) * 2;
+  if (kind === 'specialist') return 18 + (ord - 1) * 2;
+  return 16 + (ord - 1) * 2;
+}
+
+/**
+ * Conserva helper getDemoRivals() para compatibilidad con tests existentes.
  */
 export function getDemoRivals() {
-  const data = getData();
-  const subAn = data.SUBMAPS?.[0]?.stages?.[0];
-  const coLan = data.GYMS?.[0];
-  const list = [];
-  if (subAn) {
-    list.push({
-      ...subAn,
-      trait: 'Discípulo de saludos y números',
-      modeLabel: 'Con ayudas',
-      noAids: false,
-      enemyAtk: 18,
-    });
-  }
-  if (coLan) {
-    list.push({
-      ...coLan,
-      trait: 'Maestra del Loto · Sin pistas',
-      modeLabel: 'Sin ayudas',
-      noAids: true,
-      enemyAtk: 22,
-    });
-  }
-  return list;
+  const stages = getRegionStages('lan');
+  const first = stages[0];
+  const leader = stages.find((s) => s.kind === 'gym');
+  return [first, leader].filter(Boolean);
 }
 
 function getPoolCardIds(rival) {
@@ -96,30 +170,38 @@ function getPoolCardIds(rival) {
 
 function getPoolRecipes(rival, poolCardIds) {
   const poolSet = new Set(poolCardIds);
-  const candidates = (rival.allowedRecipes || [])
+  return (rival.allowedRecipes || [])
     .map((id) => getRecipeById(id))
     .filter((r) => r && r.cards.length >= 2 && r.cards.length <= 3 && r.cards.every((cid) => poolSet.has(cid)));
-  return candidates;
 }
 
 /**
- * Crea una nueva batalla limpia.
- * @param {object} rival
+ * Crea una nueva batalla limpia integrando mejoras del jugador desde save.
  */
-export function createBattle(rival) {
+export function createBattle(rival, save = null) {
   const poolCardIds = getPoolCardIds(rival);
   const poolRecipes = getPoolRecipes(rival, poolCardIds);
+  const amulets = new Set(save?.equippedAmulets || []);
+  const maxHp = 100 + (amulets.has('lotus_bell') ? 20 : 0);
+  const startStreak = amulets.has('ink_brush') ? 1 : 0;
+
   const battle = {
     rival,
+    saveSnapshot: {
+      cards: { ...(save?.cards || {}) },
+      dieLevel: save?.dieLevel || 1,
+      forgeLevel: save?.buildings?.forge || 1,
+      equippedAmulets: [...amulets],
+    },
     poolCardIds,
     poolRecipes,
     turn: 1,
     phase: 'player', // 'player' | 'player_result' | 'rival' | 'rival_result' | 'victory' | 'defeat'
-    playerHp: 100,
-    playerMaxHp: 100,
+    playerHp: maxHp,
+    playerMaxHp: maxHp,
     enemyHp: rival.hp || 135,
     enemyMaxHp: rival.hp || 135,
-    streak: 0,
+    streak: startStreak,
     streakMax: 3,
     tray: [],
     hand: [],
@@ -129,6 +211,8 @@ export function createBattle(rival) {
     lastDefense: null,
     recentMissionIds: [],
     recentRivalIds: [],
+    missedCardIds: [],
+    usedRecipeIds: [],
     stats: {
       turns: 0,
       correct: 0,
@@ -148,16 +232,20 @@ function recordWord(battle, vi) {
   }
 }
 
-/**
- * Genera la misión del turno actual y una mano de 4 cartas con todas las piezas necesarias.
- */
+function getCardDamageMult(battle, cardIds) {
+  const cards = battle.saveSnapshot?.cards || {};
+  if (!cardIds.length) return 1;
+  const avgLvl = cardIds.reduce((sum, id) => sum + (cards[id] || 1), 0) / cardIds.length;
+  return 1 + (avgLvl - 1) * 0.14;
+}
+
 export function generateMission(battle) {
   const candidates = [];
 
-  // Priorizar frases (recetas) para que el juego enseñe a combinar
   for (const r of battle.poolRecipes) {
     candidates.push({
       id: `r:${r.id}`,
+      recipeId: r.id,
       isRecipe: true,
       recipe: r,
       targetCardIds: [...r.cards],
@@ -173,6 +261,7 @@ export function generateMission(battle) {
     if (!c) continue;
     candidates.push({
       id: `c:${c.id}`,
+      cardId: c.id,
       isRecipe: false,
       card: c,
       targetCardIds: [c.id],
@@ -187,7 +276,6 @@ export function generateMission(battle) {
   let fresh = candidates.filter((m) => !recentSet.has(m.id));
   if (!fresh.length) fresh = candidates;
 
-  // Preferir recetas ~60% de las veces cuando existen
   const freshRecipes = fresh.filter((m) => m.isRecipe);
   const freshWords = fresh.filter((m) => !m.isRecipe);
   let chosen;
@@ -200,7 +288,6 @@ export function generateMission(battle) {
   battle.mission = chosen;
   battle.recentMissionIds = [...battle.recentMissionIds, chosen.id].slice(-3);
 
-  // Construir mano de exactamente 4 cartas
   const needed = [...new Set(chosen.targetCardIds)];
   const distractors = shuffle(battle.poolCardIds.filter((id) => !needed.includes(id)));
   const handIds = [...needed];
@@ -237,9 +324,6 @@ function arraysEqual(a, b) {
   return true;
 }
 
-/**
- * Resuelve el ataque del jugador con la frase en bandeja.
- */
 export function playPhrase(battle) {
   if (battle.phase !== 'player' || !battle.mission || battle.tray.length === 0) {
     return null;
@@ -254,20 +338,33 @@ export function playPhrase(battle) {
         normalizeMeaning(r.spoken) === normalizeMeaning(mission.promptEs)
     );
 
+  const amulets = new Set(battle.saveSnapshot?.equippedAmulets || []);
   battle.stats.turns += 1;
   recordWord(battle, mission.targetVi);
 
   if (exactMatch || altRecipe) {
-    const die = Math.floor(Math.random() * 6) + 1;
+    const faces = getDieFaces(battle.saveSnapshot?.dieLevel || 1);
+    let die = pickRandom(faces);
+    if (amulets.has('crimson_die')) die = Math.min(6, die + 1);
     const mult = DIE_MULTIPLIERS[die];
+
     const base = mission.isRecipe ? 26 : 19;
+    const cardMult = getCardDamageMult(battle, mission.targetCardIds);
+    const forgeMult = 1 + ((battle.saveSnapshot?.forgeLevel || 1) - 1) * 0.05;
+    const goldStampMult = mission.isRecipe && amulets.has('gold_stamp') ? 1.15 : 1;
     const isCrit = battle.streak >= battle.streakMax;
-    const critMult = isCrit ? 1.5 : 1.0;
-    const dmg = Math.round(base * mult * critMult);
+    const critMult = isCrit ? (amulets.has('dragon_seal') ? 1.75 : 1.5) : 1.0;
+
+    const dmg = Math.round(base * mult * cardMult * forgeMult * goldStampMult * critMult);
 
     battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
     battle.stats.correct += 1;
     battle.streak = isCrit ? 0 : Math.min(battle.streakMax, battle.streak + 1);
+
+    const usedId = altRecipe ? altRecipe.id : mission.recipeId;
+    if (usedId && !battle.usedRecipeIds.includes(usedId)) {
+      battle.usedRecipeIds.push(usedId);
+    }
 
     battle.lastAttack = {
       kind: 'hit',
@@ -279,7 +376,7 @@ export function playPhrase(battle) {
       es: mission.promptEs,
       audio: mission.audio,
       note: isCrit
-        ? '¡Crítico de Racha (×1,5)! Racha reiniciada.'
+        ? `¡Crítico de Racha (×${critMult.toFixed(2).replace('.', ',')})! Racha reiniciada.`
         : mission.isRecipe
         ? 'Frase correcta · +1 Racha'
         : 'Palabra correcta · +1 Racha',
@@ -289,6 +386,10 @@ export function playPhrase(battle) {
     battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
     battle.stats.wrong += 1;
     battle.streak = 0;
+
+    for (const cid of mission.targetCardIds) {
+      if (!battle.missedCardIds.includes(cid)) battle.missedCardIds.push(cid);
+    }
 
     battle.lastAttack = {
       kind: 'weak',
@@ -306,9 +407,6 @@ export function playPhrase(battle) {
   return battle.lastAttack;
 }
 
-/**
- * Prepara el turno rival: el enemigo juega boca arriba y el jugador se defiende respondiendo.
- */
 export function startRivalTurn(battle) {
   const data = getData();
   const candidates = [];
@@ -345,7 +443,6 @@ export function startRivalTurn(battle) {
   battle.recentRivalIds = [...battle.recentRivalIds, chosen.id].slice(-3);
   recordWord(battle, chosen.vi);
 
-  // Alternar significado vs tono cuando es carta simple y no estamos en modo sin pistas de tono
   const askTone = !chosen.isRecipe && chosen.toneId && !battle.rival.noAids && Math.random() < 0.35;
   let question;
   let options;
@@ -389,29 +486,34 @@ export function startRivalTurn(battle) {
   return battle.rivalAttack;
 }
 
-/**
- * Resuelve la defensa elegida por el jugador.
- */
 export function resolveDefense(battle, optionId) {
   if (battle.phase !== 'rival' || !battle.rivalAttack) return null;
   const picked = battle.rivalAttack.options.find((o) => o.id === optionId);
   const baseAtk = battle.rival.enemyAtk || 18;
   const isCorrect = Boolean(picked && picked.correct);
+  const amulets = new Set(battle.saveSnapshot?.equippedAmulets || []);
 
   let dmg;
+  let healed = 0;
   if (isCorrect) {
     dmg = Math.max(3, Math.round(baseAtk * 0.25));
     battle.streak = Math.min(battle.streakMax, battle.streak + 1);
     battle.stats.blocks += 1;
+    if (amulets.has('jade_leaf')) healed = 8;
   } else {
     dmg = baseAtk;
+    if (!battle.rivalAttack.isRecipe && battle.rivalAttack.cards?.[0]?.id) {
+      const cid = battle.rivalAttack.cards[0].id;
+      if (!battle.missedCardIds.includes(cid)) battle.missedCardIds.push(cid);
+    }
   }
 
-  battle.playerHp = Math.max(0, battle.playerHp - dmg);
+  battle.playerHp = Math.min(battle.playerMaxHp, Math.max(0, battle.playerHp - dmg + healed));
   battle.lastDefense = {
     optionId,
     isCorrect,
     dmg,
+    healed,
     baseAtk,
     vi: battle.rivalAttack.vi,
     correctLabel: battle.rivalAttack.correctLabel,
@@ -428,4 +530,39 @@ export function advanceToPlayerTurn(battle) {
   battle.lastDefense = null;
   generateMission(battle);
   battle.phase = 'player';
+}
+
+export function computeRewards(battle, save) {
+  const rival = battle.rival || {};
+  const ord = rival.regionOrder || 1;
+  const matPool = ['bamboo', 'lacquer', 'ink'];
+  const matId = matPool[(ord + (rival.kind === 'gym' ? 1 : rival.kind === 'specialist' ? 2 : 0)) % matPool.length];
+  const matQty = rival.kind === 'gym' ? 3 : rival.kind === 'league' ? 4 : rival.kind === 'specialist' ? 2 : 1;
+
+  const baseDong = rival.rewardDong || 70 + ord * 35;
+  const baseWisdom = rival.rewardWisdom || 55 + ord * 25;
+
+  let unlockedCardId = null;
+  const dropPool = Array.isArray(rival.dropPool) ? rival.dropPool : [];
+  if (dropPool.length > 0 && rival.kind !== 'review') {
+    const missing = dropPool.filter((id) => !save?.cards?.[id]);
+    if (missing.length > 0) unlockedCardId = pickRandom(missing);
+    else if (rival.kind === 'gym' || rival.kind === 'specialist') {
+      unlockedCardId = pickRandom(dropPool);
+    }
+  }
+
+  const badge =
+    rival.kind === 'gym' && rival.badgeId && !save?.badges?.includes(rival.badgeId)
+      ? rival.badgeId
+      : null;
+
+  return {
+    dong: baseDong,
+    wisdom: baseWisdom,
+    material: { id: matId, qty: matQty },
+    unlockedCardId,
+    badge,
+    badgeName: badge ? rival.badgeName : null,
+  };
 }

@@ -1,11 +1,27 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v12-p2-2';
+const CACHE_NAME = 'vietcards-dojo-v12-0-1';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=111',
   './data/curriculum.js?v=111',
+  './v12/styles/tokens.css?v=123',
+  './v12/styles/base.css?v=123',
+  './v12/styles/battle.css?v=123',
+  './v12/styles/screens.css?v=123',
+  './v12/main.js?v=123',
+  './v12/data/v12Config.js',
+  './v12/state/store.js',
+  './v12/systems/audio.js',
+  './v12/systems/battleEngine.js',
+  './v12/ui/icons.js',
+  './v12/ui/components/card.js',
+  './v12/ui/screens/battleScreen.js',
+  './v12/ui/screens/mapScreen.js',
+  './v12/ui/screens/deckScreen.js',
+  './v12/ui/screens/villageScreen.js',
+  './v12/ui/screens/shopScreen.js',
+  './styles.css?v=111',
   './sakuga.js?v=111',
   './app.js?v=111',
   './manifest.json',
@@ -125,7 +141,23 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cache-first for same-origin static assets & full MP3 audio clips
+  // Network-first with cache fallback for JS/CSS so PWA updates always deliver fresh code
+  if (url.pathname.endsWith('.js') || url.pathname.endsWith('.css')) {
+    event.respondWith(
+      fetch(request)
+        .then((res) => {
+          if (res && res.ok && res.status === 200) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return res;
+        })
+        .catch(() => caches.match(request))
+    );
+    return;
+  }
+
+  // Cache-first for same-origin images & full MP3 audio clips
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;

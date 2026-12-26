@@ -1,13 +1,13 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v8-1';
+const CACHE_NAME = 'vietcards-dojo-v8-2';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=81',
-  './data/curriculum.js?v=81',
-  './sakuga.js?v=81',
-  './app.js?v=81',
+  './styles.css?v=82',
+  './data/curriculum.js?v=82',
+  './sakuga.js?v=82',
+  './app.js?v=82',
   './manifest.json',
   './assets/images/apple-touch-icon.png',
   './assets/images/icon-192.png',
@@ -40,6 +40,12 @@ const CORE_ASSETS = [
   './assets/images/subbosses/sub_hoa.webp',
   './assets/images/subbosses/sub_quang.webp',
   './assets/images/subbosses/sub_phuc.webp',
+  './assets/images/specialists/spec_tones_hanoi.webp',
+  './assets/images/specialists/spec_vowels_saigon.webp',
+  './assets/images/specialists/spec_market_hoian.webp',
+  './assets/images/specialists/spec_dd_halong.webp',
+  './assets/images/specialists/spec_hoinga_hue.webp',
+  './assets/images/specialists/spec_sixtones_bao.webp',
   './assets/images/player_trainer.webp',
   './assets/images/hero_lantern.webp',
   './assets/images/hero_saigon.webp',

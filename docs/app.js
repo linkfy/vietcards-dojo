@@ -13,10 +13,13 @@
   const FORGE_RECIPES_MAP = Object.fromEntries((DATA.FORGE_RECIPES || []).map((r) => [r.id, r]));
   const SUBMAPS_MAP = Object.fromEntries((DATA.SUBMAPS || []).map((s) => [s.id, s]));
   const LEAGUE_MAP = Object.fromEntries((DATA.LEAGUE_BOSSES || []).map((b) => [b.id, b]));
+  const TRAPS_MAP = Object.fromEntries((DATA.TRAPS || []).map((t) => [t.id, t]));
   const SUBBOSS_MAP = {};
+  const SPECIALIST_MAP = {};
   (DATA.SUBMAPS || []).forEach((sm) => {
     (sm.stages || []).forEach((st) => {
       if (st.kind === 'subboss') SUBBOSS_MAP[st.id] = st;
+      else if (st.kind === 'specialist') SPECIALIST_MAP[st.id] = st;
     });
   });
 
@@ -55,7 +58,7 @@
       relics[r.id] = 0;
     });
     return {
-      version: 5,
+      version: 6,
       wisdom: 45,
       dong: 120,
       essence: 15,
@@ -66,6 +69,9 @@
       gymWins: {},
       gymStars: {},
       subbossWins: {},
+      specialistWins: {},
+      visitedRegions: ['lan'],
+      visitedLeague: false,
       leagueWins: {},
       leagueCleared: [],
       leagueChampion: false,
@@ -153,17 +159,28 @@
       const upgrades = { ...base.upgrades, ...(parsed.upgrades || {}) };
       if (upgrades.forge == null) upgrades.forge = 0;
       const leagueCleared = Array.isArray(parsed.leagueCleared) ? parsed.leagueCleared : [];
+      const subbossWins = parsed.subbossWins && typeof parsed.subbossWins === 'object' ? { ...parsed.subbossWins } : {};
+      const specialistWins = parsed.specialistWins && typeof parsed.specialistWins === 'object' ? { ...parsed.specialistWins } : {};
+      const visitedSet = new Set(['lan', ...(Array.isArray(parsed.visitedRegions) ? parsed.visitedRegions : [])]);
+      badges.forEach((gid) => { if (SUBMAPS_MAP[gid]) visitedSet.add(gid); });
+      Object.keys(gymWins).forEach((gid) => { if (gymWins[gid] > 0 && SUBMAPS_MAP[gid]) visitedSet.add(gid); });
+      Object.keys(subbossWins).forEach((sid) => { const st = SUBBOSS_MAP[sid]; if (st && subbossWins[sid] > 0) visitedSet.add(st.regionId); });
+      Object.keys(specialistWins).forEach((sid) => { const st = SPECIALIST_MAP[sid]; if (st && specialistWins[sid] > 0) visitedSet.add(st.regionId); });
+      const visitedRegions = [...visitedSet].filter((id) => SUBMAPS_MAP[id]);
       return {
         ...base,
         ...parsed,
-        version: 5,
+        version: 6,
         cards,
         cardStars,
         cardCopies,
         cardForge: parsed.cardForge && typeof parsed.cardForge === 'object' ? { ...parsed.cardForge } : {},
         gymWins,
         gymStars,
-        subbossWins: parsed.subbossWins && typeof parsed.subbossWins === 'object' ? { ...parsed.subbossWins } : {},
+        subbossWins,
+        specialistWins,
+        visitedRegions,
+        visitedLeague: !!parsed.visitedLeague || leagueCleared.length > 0,
         leagueWins: parsed.leagueWins && typeof parsed.leagueWins === 'object' ? { ...parsed.leagueWins } : {},
         leagueCleared,
         leagueChampion: !!parsed.leagueChampion || leagueCleared.length >= 6,
@@ -1243,9 +1260,97 @@
   let lastHud = { wisdom: -1, dong: -1, essence: -1 };
   let lastAtbTickStep = -1;
 
+  function getVisitedRegionIds() {
+    const order = DATA.GYMS.map((g) => g.id);
+    const set = new Set(['lan', ...(Array.isArray(state.visitedRegions) ? state.visitedRegions : [])]);
+    return order.filter((id) => set.has(id) && SUBMAPS_MAP[id]);
+  }
+
+  function markRegionVisited(regionId) {
+    if (!regionId || !SUBMAPS_MAP[regionId]) return;
+    if (!Array.isArray(state.visitedRegions)) state.visitedRegions = ['lan'];
+    if (!state.visitedRegions.includes(regionId)) {
+      state.visitedRegions.push(regionId);
+      persist();
+    }
+  }
+
+  function getTournamentPool() {
+    const visitedIds = getVisitedRegionIds();
+    const encounters = [];
+    const cardSet = new Set(Object.keys(state.cards || {}));
+    const recSet = new Set();
+    const trapSet = new Set();
+
+    visitedIds.forEach((rid) => {
+      const sm = SUBMAPS_MAP[rid];
+      if (!sm) return;
+      (sm.reviewCards || []).forEach((id) => { if (CARDS_MAP[id]) cardSet.add(id); });
+      (sm.reviewRecipes || []).forEach((id) => { if (RECIPES_MAP[id]) recSet.add(id); });
+      if (sm.delicateTopic && Array.isArray(sm.delicateTopic.trapIds)) {
+        sm.delicateTopic.trapIds.forEach((id) => { if (TRAPS_MAP[id]) trapSet.add(id); });
+      }
+      (sm.stages || []).forEach((st) => {
+        if (st.kind === 'gym') {
+          const g = GYMS_MAP[st.gymRef || st.id];
+          if (g) {
+            encounters.push({ ...g, kind: 'gym', regionId: rid });
+            (g.allowedCards || []).forEach((id) => { if (CARDS_MAP[id]) cardSet.add(id); });
+            (g.allowedRecipes || []).forEach((id) => { if (RECIPES_MAP[id]) recSet.add(id); });
+            (g.focusTraps || []).forEach((id) => { if (TRAPS_MAP[id]) trapSet.add(id); });
+          }
+        } else {
+          encounters.push({ ...st, regionId: rid });
+          (st.allowedCards || []).forEach((id) => { if (CARDS_MAP[id]) cardSet.add(id); });
+          (st.allowedRecipes || []).forEach((id) => { if (RECIPES_MAP[id]) recSet.add(id); });
+          (st.focusTraps || []).forEach((id) => { if (TRAPS_MAP[id]) trapSet.add(id); });
+        }
+      });
+    });
+
+    if (isLeagueUnlocked() && state.visitedLeague) {
+      (DATA.LEAGUE_BOSSES || []).forEach((lb) => {
+        encounters.push({ ...lb, kind: 'league', regionId: lb.regionId || 'bao' });
+      });
+    }
+
+    return {
+      visitedIds,
+      encounters: encounters.length ? encounters : [{ ...DATA.GYMS[0], kind: 'gym', regionId: 'lan' }],
+      allowedCards: [...cardSet].filter((id) => CARDS_MAP[id]),
+      allowedRecipes: [...recSet].filter((id) => RECIPES_MAP[id]),
+      focusTraps: [...trapSet].filter((id) => TRAPS_MAP[id]),
+    };
+  }
+
+  function buildTournamentWaveEncounter(wave = 1, prevId = null) {
+    const pool = getTournamentPool();
+    let candidates = pool.encounters.filter((e) => (wave >= 5 ? true : e.kind !== 'league'));
+    if (!candidates.length) candidates = pool.encounters;
+    if (candidates.length > 1 && prevId) {
+      const filtered = candidates.filter((e) => e.id !== prevId);
+      if (filtered.length) candidates = filtered;
+    }
+    const pick = candidates[Math.floor(Math.random() * candidates.length)] || candidates[0];
+    const role = pick.kind || (pick.isLeague ? 'league' : 'gym');
+    const isBossRole = role === 'gym' || role === 'league';
+    const useNoAids = wave >= 4 && isBossRole;
+    return {
+      ...pick,
+      allowedCards: pool.allowedCards.length ? pool.allowedCards : (pick.allowedCards || []),
+      allowedRecipes: pool.allowedRecipes.length ? pool.allowedRecipes : (pick.allowedRecipes || []),
+      focusTraps: role === 'specialist' && pick.focusTraps && pick.focusTraps.length ? pick.focusTraps : pool.focusTraps,
+      trapRate: Math.max(0.32, pick.trapRate || 0.32),
+      noAids: useNoAids,
+      hideHints: useNoAids,
+      tournamentRole: role,
+    };
+  }
+
   function resolveEncounter(encounterId, mode = 'gym') {
-    if (mode === 'endless') return DATA.GYMS[0];
+    if (mode === 'endless') return buildTournamentWaveEncounter(1, null);
     if (mode === 'subboss') return SUBBOSS_MAP[encounterId] || null;
+    if (mode === 'specialist') return SPECIALIST_MAP[encounterId] || null;
     if (mode === 'league') return LEAGUE_MAP[encounterId] || LEAGUE_MAP[`league_${encounterId}`] || null;
     return GYMS_MAP[encounterId] || null;
   }
@@ -1268,14 +1373,16 @@
     const prev = submap.stages[stageIdx - 1];
     if (!prev) return true;
     if (prev.kind === 'subboss') return (state.subbossWins[prev.id] || 0) >= 1;
+    if (prev.kind === 'specialist') return (state.specialistWins[prev.id] || 0) >= 1;
     return state.badges.includes(prev.id);
   }
 
   function getSubmapProgress(submap) {
-    if (!submap) return { done: 0, total: 3 };
+    if (!submap) return { done: 0, total: 4 };
     let done = 0;
     submap.stages.forEach((st) => {
       if (st.kind === 'subboss' && (state.subbossWins[st.id] || 0) >= 1) done += 1;
+      else if (st.kind === 'specialist' && (state.specialistWins[st.id] || 0) >= 1) done += 1;
       else if (st.kind === 'gym' && state.badges.includes(st.gymRef || st.id)) done += 1;
     });
     return { done, total: submap.stages.length };
@@ -1701,6 +1808,7 @@
     const gym = resolveEncounter(gymId, mode);
     if (!gym) return;
     const regionId = gym.regionId || (DATA.SUBMAPS && SUBMAPS_MAP[gym.id] ? gym.id : 'lan');
+    if (!isEndless && regionId) markRegionVisited(regionId);
     stopBattleTicker();
     hideCutin();
     battleMounted = false;
@@ -1717,6 +1825,7 @@
       encounter: gym,
       regionId,
       noAids: !!gym.noAids,
+      tournamentRegions: isEndless ? getVisitedRegionIds().length : 0,
       isLeague: mode === 'league' || !!gym.isLeague,
       wave: isEndless ? 1 : 0,
       endlessBlessings: { fusionMult: 1, atbAdd: 0, goldMult: 1, odMult: 1, extraEnergy: 0, clashAddSec: 0 },
@@ -1835,7 +1944,9 @@
   }
 
   function startEndlessBattle() {
-    startBattle(DATA.GYMS[0].id, 'endless');
+    const regCount = getVisitedRegionIds().length;
+    startBattle('__tournament__', 'endless');
+    toast(`🐉 Torneo Mixto: ${regCount} reg. visitada${regCount === 1 ? '' : 's'} · Subjefes, Especialistas y Líderes`);
   }
 
   function advanceEndlessWave() {
@@ -1847,15 +1958,14 @@
     state.stats.endlessWaves = (state.stats.endlessWaves || 0) + 1;
     if (battle.wave - 1 > (state.endless.bestWave || 0)) state.endless.bestWave = battle.wave - 1;
     recordQuestProgress('wave', 1);
-    const gymPool = DATA.GYMS;
-    const nextGym = gymPool[(battle.wave - 1) % gymPool.length];
+    const nextGym = buildTournamentWaveEncounter(battle.wave, battle.gymId);
     const scale = 1 + (battle.wave - 1) * 0.14;
     const pMax = (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0);
     battle.gymId = nextGym.id;
     battle.encounter = nextGym;
-    battle.regionId = nextGym.id;
-    battle.noAids = false;
-    battle.enemyMaxHp = Math.round(nextGym.hp * 0.72 * scale);
+    battle.regionId = nextGym.regionId || 'lan';
+    battle.noAids = !!nextGym.noAids;
+    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * scale);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
     battle.posture = pMax;
@@ -2391,8 +2501,10 @@
       playedIds.forEach((id) => {
         baseSum += getCardPower(id, true);
       });
-      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
-      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0) + (rt.cur.postureExtra || 0);
+      const specTonesF = gym.specialty && Array.isArray(gym.specialty.bonusTones) ? gym.specialty.bonusTones : null;
+      const specHitF = !!specTonesF && playedIds.some((id) => ((CARDS_MAP[id] && CARDS_MAP[id].tones) || []).some((t) => specTonesF.includes(t)));
+      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
+      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0);
       const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
       const mainToneInfo = DATA.TONES[tones[0] || 'ngang'] || { name: 'Ngang', glowColor: '#ffd24c' };
       const speechMode = getSpeechMode(gym);
@@ -2453,7 +2565,7 @@
           FX.burstArena(true, resonanceTone ? ['#ff4da0', '#ffd24c', '#38e6b4'] : ['#ffd24c', '#38e6b4', '#fff6d9'], 24);
           fusionHitCoins = rewardHitCoins(playedIds, (isMissionHit ? 1.45 : 1.15) * (rt.cur.coinMult || 1));
           chargeOverdrive(isMissionHit ? 38 : 28);
-          const banner = isMissionHit ? '¡CRÍTICO FRASE!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
+          const banner = isMissionHit ? '¡CRÍTICO FRASE!' : specHitF ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
           triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${fusionOneMoreMsg}`, 'fusion', fusionHitCoins > 0 ? `+${fusionHitCoins} ₫` : null);
           showBossSpeech([{ vi: 'Câu hay!', es: '¡buena frase!' }], { stepMs: 200, holdMs: 1200 });
           logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
@@ -2497,9 +2609,11 @@
       * dragonMult
       * chiliMult
       * hbAtk.atkMult
+      * (gym.specialty && Array.isArray(gym.specialty.bonusTones) && ((card.tones || []).some((t) => gym.specialty.bonusTones.includes(t))) ? 1.2 : 1.0)
       * (isShielded ? 0.38 : 1.0)
     ));
-    const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1);
+    const specHitS = !!(gym.specialty && Array.isArray(gym.specialty.bonusTones) && (card.tones || []).some((t) => gym.specialty.bonusTones.includes(t)));
+    const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0);
     const mainTone = (card.tones && card.tones[0]) || 'ngang';
     const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
     const cardForge = getCardForgeTier(cid);
@@ -2556,7 +2670,7 @@
         FX.burstArena(true, [toneColor, '#fff6d9'], isShielded ? 10 : 18);
         const hitCoins = rewardHitCoins([cid], isMissionHit ? 1.35 : 1.0);
         chargeOverdrive(isMissionHit ? 26 : 18);
-        const banner = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : null;
+        const banner = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : specHitS ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : null;
         triggerFx(isShielded ? `🛡 -${dmg}` : `-${dmg}`, isShielded ? 'shield' : '', 'slash', banner ? `${banner}${oneMoreMsg}` : (oneMoreMsg ? oneMoreMsg.slice(3) : null), isMissionHit || resonanceTone ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
         logTurnEntry({ vi: card.vi, es: card.spoken, audio: card.audio, tone: mainTone, missed: false });
       },
@@ -2608,8 +2722,12 @@
   }
 
   function buildClashStep(gym, forceSpecialStep = 0) {
-    const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order) : gym.order));
-    const useTrap = gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < 0.55);
+    const focusList = Array.isArray(gym.focusTraps) ? gym.focusTraps.map((id) => TRAPS_MAP[id]).filter(Boolean) : [];
+    const eligibleTraps = focusList.length
+      ? focusList
+      : DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order || 2) : (gym.order || 1)));
+    const trapChance = focusList.length ? Math.max(0.55, gym.trapRate || 0.55) : 0.55;
+    const useTrap = gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < trapChance);
 
     if (useTrap) {
       const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
@@ -2982,9 +3100,12 @@
         battle.finished = 'win';
         state.stats.battlesWon += 1;
         const isSubboss = battle.mode === 'subboss';
+        const isSpecialist = battle.mode === 'specialist';
         const isLeague = battle.mode === 'league' || !!gym.isLeague;
         if (isSubboss) {
           state.subbossWins[gym.id] = (state.subbossWins[gym.id] || 0) + 1;
+        } else if (isSpecialist) {
+          state.specialistWins[gym.id] = (state.specialistWins[gym.id] || 0) + 1;
         } else if (isLeague) {
           state.leagueWins[gym.id] = (state.leagueWins[gym.id] || 0) + 1;
         } else {
@@ -2998,16 +3119,18 @@
         const vb = getVillageBonuses();
         const firstTime = isSubboss
           ? (state.subbossWins[gym.id] || 0) === 1
-          : isLeague
-            ? !state.leagueCleared.includes(gym.id)
-            : !state.badges.includes(gym.id);
+          : isSpecialist
+            ? (state.specialistWins[gym.id] || 0) === 1
+            : isLeague
+              ? !state.leagueCleared.includes(gym.id)
+              : !state.badges.includes(gym.id);
         const hpRatio = battle.playerHp / battle.playerMaxHp;
         let stars = 1;
         if (hpRatio >= 0.55) stars = 2;
         if (battle.mistakesInBattle === 0 || state.difficulty === 'maestro') stars = 3;
         if (battle.mistakesInBattle === 0) state.stats.perfectWins = (state.stats.perfectWins || 0) + 1;
-        const prevStars = !isSubboss && !isLeague ? (state.gymStars[gym.id] || 0) : 0;
-        if (!isSubboss && !isLeague) state.gymStars[gym.id] = Math.max(prevStars, stars);
+        const prevStars = !isSubboss && !isSpecialist && !isLeague ? (state.gymStars[gym.id] || 0) : 0;
+        if (!isSubboss && !isSpecialist && !isLeague) state.gymStars[gym.id] = Math.max(prevStars, stars);
         battle.earnedStars = stars;
         battle.firstTimeWin = firstTime;
 
@@ -3024,7 +3147,7 @@
         state.wisdom += w;
         state.dong += d;
         state.essence += e;
-        if (!isSubboss && !isLeague && firstTime) state.badges.push(gym.id);
+        if (!isSubboss && !isSpecialist && !isLeague && firstTime) state.badges.push(gym.id);
         if (isLeague && firstTime) {
           state.leagueCleared.push(gym.id);
           if (state.leagueCleared.length >= 6) state.leagueChampion = true;
@@ -3043,9 +3166,9 @@
           state.materials[gym.rewardIngot] = (state.materials[gym.rewardIngot] || 0) + iq;
           matDrops.push({ id: gym.rewardIngot, qty: iq });
         }
-        const winsCount = isSubboss ? state.subbossWins[gym.id] : isLeague ? state.leagueWins[gym.id] : state.gymWins[gym.id];
+        const winsCount = isSubboss ? state.subbossWins[gym.id] : isSpecialist ? state.specialistWins[gym.id] : isLeague ? state.leagueWins[gym.id] : state.gymWins[gym.id];
         battle.drops = drops;
-        battle.winRewards = { w, d, e, firstTime, wins: winsCount, stars, rank, materials: matDrops, isSubboss, isLeague };
+        battle.winRewards = { w, d, e, firstTime, wins: winsCount, stars, rank, materials: matDrops, isSubboss, isSpecialist, isLeague };
         playSfx('victoryFanfare');
         setTimeout(() => playSfx('starPop'), 180);
         if (stars >= 2) setTimeout(() => playSfx('starPop'), 360);
@@ -3333,7 +3456,7 @@
           </button>`;
         }).join('')}
 
-        <button type="button" class="map-fab map-fab-left" id="btn-open-endless" title="Torneo del Dragón: oleadas infinitas">🐉 Torneo${state.endless.bestWave ? ` (O.${state.endless.bestWave})` : ''}</button>
+        <button type="button" class="map-fab map-fab-left" id="btn-open-endless" title="Torneo Mixto: rivales y temas de regiones visitadas">🐉 Torneo · ${getVisitedRegionIds().length}r${state.endless.bestWave ? ` (O.${state.endless.bestWave})` : ''}</button>
         <button type="button" class="map-fab map-fab-league ${isLeagueUnlocked() ? 'unlocked' : ''}" id="btn-open-league" title="Liga Dragón: 6 líderes potenciados sin ayudas">
           🏆 Liga ${state.leagueCleared.length}/6
         </button>
@@ -3409,13 +3532,22 @@
   function renderSubmapView(main, regionId) {
     const sm = SUBMAPS_MAP[regionId];
     if (!sm) { activeSubmapId = null; renderGymMap(main); return; }
+    markRegionVisited(regionId);
     const regionGym = GYMS_MAP[regionId];
     const prog = getSubmapProgress(sm);
     const stageObjs = sm.stages.map((st, idx) => {
       const enc = st.kind === 'gym' ? GYMS_MAP[st.gymRef || st.id] : st;
       const unlocked = isSubmapStageUnlocked(sm, idx);
-      const cleared = st.kind === 'gym' ? state.badges.includes(enc.id) : (state.subbossWins[enc.id] || 0) >= 1;
-      const wins = st.kind === 'gym' ? (state.gymWins[enc.id] || 0) : (state.subbossWins[enc.id] || 0);
+      const cleared = st.kind === 'gym'
+        ? state.badges.includes(enc.id)
+        : st.kind === 'specialist'
+          ? (state.specialistWins[enc.id] || 0) >= 1
+          : (state.subbossWins[enc.id] || 0) >= 1;
+      const wins = st.kind === 'gym'
+        ? (state.gymWins[enc.id] || 0)
+        : st.kind === 'specialist'
+          ? (state.specialistWins[enc.id] || 0)
+          : (state.subbossWins[enc.id] || 0);
       return { st, enc, idx, unlocked, cleared, wins };
     });
 
@@ -3445,18 +3577,19 @@
       <div class="submap-trail">
         ${stageObjs.map((obj) => {
           const isBoss = obj.st.kind === 'gym';
+          const isSpec = obj.st.kind === 'specialist';
           const isSel = obj.enc.id === sel.enc.id;
-          return `<button type="button" class="substage-node ${isBoss ? 'is-boss no-aids' : ''} ${obj.cleared ? 'cleared' : ''} ${!obj.unlocked ? 'locked' : ''} ${isSel ? 'selected' : ''}" data-pick-stage="${esc(obj.enc.id)}">
+          return `<button type="button" class="substage-node ${isBoss ? 'is-boss no-aids' : isSpec ? 'is-specialist' : ''} ${obj.cleared ? 'cleared' : ''} ${!obj.unlocked ? 'locked' : ''} ${isSel ? 'selected' : ''}" data-pick-stage="${esc(obj.enc.id)}">
             <div class="substage-portrait-wrap">
               <img src="${esc(obj.enc.portrait)}" alt="${esc(obj.enc.name)}" />
-              <span class="substage-step">${obj.cleared ? '✓' : !obj.unlocked ? '🔒' : isBoss ? '👑' : obj.idx + 1}</span>
+              <span class="substage-step">${obj.cleared ? '✓' : !obj.unlocked ? '🔒' : isBoss ? '👑' : isSpec ? '🎯' : obj.idx + 1}</span>
             </div>
             <div class="substage-info">
               <div class="substage-name">${esc(obj.enc.name)}</div>
-              <div class="substage-role">${isBoss ? 'Líder Regional · Sin Ayudas' : esc(obj.enc.title)}</div>
+              <div class="substage-role">${isBoss ? 'Líder Regional · Mixto · Sin Ayudas' : isSpec ? `🎯 Especialista · ${esc(obj.enc.specialty ? obj.enc.specialty.tag : obj.enc.title)}` : esc(obj.enc.title)}</div>
               <div class="substage-tags">
                 <span class="chip">HP ${obj.enc.hp}</span>
-                ${isBoss ? '<span class="chip chip-danger">Sin ayudas ni dibujos</span>' : '<span class="chip chip-jade">Con ayudas</span>'}
+                ${isBoss ? '<span class="chip chip-danger">Mixto · Sin ayudas</span>' : isSpec ? '<span class="chip chip-gold">Tema delicado</span>' : '<span class="chip chip-jade">Con ayudas</span>'}
                 ${obj.wins > 0 ? `<span class="chip chip-gold">${obj.wins}v</span>` : ''}
               </div>
             </div>
@@ -3469,12 +3602,14 @@
         <div class="boss-drawer-info">
           <div class="boss-drawer-head">
             <h2 class="boss-drawer-name">${esc(sel.enc.name)}</h2>
-            <span class="chip ${sel.st.kind === 'gym' ? 'chip-danger' : 'chip-jade'}">${sel.st.kind === 'gym' ? 'SIN AYUDAS' : 'PRÁCTICA'}</span>
+            <span class="chip ${sel.st.kind === 'gym' ? 'chip-danger' : sel.st.kind === 'specialist' ? 'chip-gold' : 'chip-jade'}">${sel.st.kind === 'gym' ? 'MIXTO · SIN AYUDAS' : sel.st.kind === 'specialist' ? 'ESPECIALISTA' : 'PRÁCTICA'}</span>
           </div>
           <div class="boss-drawer-sub">${esc(sel.enc.city)} · ATB ${sel.enc.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
           <div class="boss-drawer-lore">${sel.st.kind === 'gym'
-            ? 'Cartas en pergamino rústico sin dibujos ni traducciones. Al confirmar cada ataque se revela la composición real.'
-            : 'Entrenamiento previo con ilustraciones y ayudas para dominar el vocabulario de la región.'}</div>
+            ? 'Prueba mixta final: combina vocabulario, frases y el tema delicado del submapa sin ayudas.'
+            : sel.st.kind === 'specialist'
+              ? esc((sel.enc.specialty && sel.enc.specialty.tip) || 'Domina el tema delicado de la región.')
+              : 'Entrenamiento previo con ilustraciones y ayudas para dominar el vocabulario de la región.'}</div>
           <div class="boss-drawer-cta">
             <span class="gym-rewards">+${sel.enc.rewardWisdom}✦ +${sel.enc.rewardDong}₫ · +${sel.enc.rewardEssence}◈</span>
             <button type="button" class="btn ${sel.unlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-stage-fight" ${sel.unlocked ? '' : 'disabled'}>
@@ -3492,12 +3627,13 @@
     });
     const fb = document.getElementById('btn-stage-fight');
     if (fb && sel.unlocked) {
-      fb.onclick = () => startBattle(sel.enc.id, sel.st.kind === 'gym' ? 'gym' : 'subboss');
+      fb.onclick = () => startBattle(sel.enc.id, sel.st.kind === 'gym' ? 'gym' : sel.st.kind === 'specialist' ? 'specialist' : 'subboss');
     }
   }
 
   function renderLeagueView(main) {
     const unlocked = isLeagueUnlocked();
+    if (unlocked && !state.visitedLeague) { state.visitedLeague = true; persist(); }
     const clearedCount = (state.leagueCleared || []).length;
     main.innerHTML = `<div class="submap-screen league-screen">
       <div class="league-banner">
@@ -3622,6 +3758,19 @@
             <button type="button" class="filter-pill active" id="rtab-gloss">📖 Glosario${missedCount ? ` (${missedCount})` : ''}</button>
           </div>
           <div class="review-gloss-list">
+            ${sm.delicateTopic ? `<div class="review-delicate-box">
+              <div class="rd-title">🎯 Tema delicado · ${esc(sm.delicateTopic.title)}</div>
+              <div class="rd-tip">${esc(sm.delicateTopic.tip)}</div>
+              <div class="review-pair-list">
+                ${(sm.delicateTopic.trapIds || []).map((tid) => {
+                  const tr = TRAPS_MAP[tid];
+                  if (!tr) return '';
+                  return `<div class="review-pair-group">
+                    ${tr.options.map((op) => `<button type="button" class="review-pair-btn" data-rg-audio="${esc(op.audio)}" data-rg-vi="${esc(op.vi)}" data-rg-rate="0.9"><strong>${esc(op.vi)}</strong><span>${esc(op.literal)}</span></button>`).join('')}
+                  </div>`;
+                }).join('')}
+              </div>
+            </div>` : ''}
             ${poolIds.map((id) => {
               const c = CARDS_MAP[id];
               const missed = (state.missedCards || {})[id] || 0;
@@ -3848,7 +3997,14 @@
 
     // Topbar
     const cityChip = document.getElementById('battle-city-chip');
-    if (cityChip) cityChip.textContent = battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : battle.noAids ? `⚔ ${gym.city} · Sin Ayudas` : gym.city;
+    if (cityChip) {
+      if (battle.mode === 'endless') {
+        const rLbl = gym.tournamentRole === 'specialist' ? 'Especialista' : gym.tournamentRole === 'subboss' ? 'Subjefe' : gym.tournamentRole === 'league' ? 'Liga' : 'Líder';
+        cityChip.textContent = `🌊 O.${battle.wave} · ${rLbl}${battle.noAids ? ' · Sin Ayudas' : ''}`;
+      } else {
+        cityChip.textContent = battle.noAids ? `⚔ ${gym.city} · Sin Ayudas` : gym.city;
+      }
+    }
     const streakChip = document.getElementById('battle-streak-chip');
     if (streakChip) {
       streakChip.textContent = isClash ? '⚔ CHOQUE' : battle.breakStunned ? '💥 QUIEBRE' : `Racha ${battle.streak}`;
@@ -4047,7 +4203,7 @@
           </div>
         </div>
         <h3 style="margin:2px 0;font-family:var(--font-display);font-size:18px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
-        <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.isSubboss ? `Subjefe vencido · ${rw.wins} vict.` : rw.isLeague ? (state.leagueChampion && state.leagueCleared.length === 6 && rw.firstTime ? '👑 ¡ERES CAMPEÓN DE LA LIGA DRAGÓN!' : `Liga Dragón · ${state.leagueCleared.length}/6 vencidos`) : (rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`)}</p>
+        <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.isSubboss ? `Subjefe vencido · ${rw.wins} vict.` : rw.isSpecialist ? `🎯 Especialista dominado · ${rw.wins} vict.` : rw.isLeague ? (state.leagueChampion && state.leagueCleared.length === 6 && rw.firstTime ? '👑 ¡ERES CAMPEÓN DE LA LIGA DRAGÓN!' : `Liga Dragón · ${state.leagueCleared.length}/6 vencidos`) : (rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`)}</p>
         <div class="reward-pop-row" style="display:flex;justify-content:center;gap:5px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">+${rw.w} ✦</span>
           <span class="chip chip-jade">+${rw.d} ₫</span>
@@ -4068,7 +4224,7 @@
         }).join('')}</div>` : ''}
         ${keyHitsHtml}
         <div style="display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">${battle.mode === 'league' ? '← Liga' : battle.mode === 'subboss' || battle.mode === 'gym' ? '← Submapa' : 'Mapa'}</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">${battle.mode === 'league' ? '← Liga' : (battle.mode === 'subboss' || battle.mode === 'specialist' || battle.mode === 'gym') ? '← Submapa' : 'Mapa'}</button>
           <button type="button" class="btn btn-gold btn-sm" id="btn-battle-retry">↻ Revancha</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-win-review">📖 Repasar</button>
         </div>
@@ -4245,7 +4401,10 @@
       promptFallback = m.card.vi;
     }
 
-    promptSlot.innerHTML = `<div class="prompt-card">
+    const specBannerHtml = gym.specialty
+      ? `<div class="specialty-banner"><strong>${esc(gym.specialty.tag)}</strong> · ${esc(gym.specialty.tip)}</div>`
+      : '';
+    promptSlot.innerHTML = `${specBannerHtml}<div class="prompt-card">
       <div class="prompt-header">
         <span class="prompt-type-lbl">${promptLabel}</span>
         <div class="prompt-inline-audio">
@@ -5862,7 +6021,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 8.0 · Crónicas, Submapas &amp; Liga Dragón</div>
+      <div class="version-stamp">VietCards Dojo · Versión 8.2 · Especialistas, Jefes Mixtos &amp; Torneo Visitado</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

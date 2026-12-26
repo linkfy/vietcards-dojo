@@ -7492,3 +7492,117 @@ button:active {
   color: #fff6d9;
 }
 
+/* ============================================================
+   v8.2 ESPECIALISTAS EN TEMAS DELICADOS & TORNEO VISITADO
+   ============================================================ */
+
+.substage-node.is-specialist {
+  border-color: #344488;
+  background: linear-gradient(180deg, #f5f2ff 0%, #e4def7 100%);
+  box-shadow: 0 4px 12px rgba(52, 68, 136, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.substage-node.is-specialist .substage-step {
+  background: #2f2358;
+  border-color: #ffd24c;
+  color: #ffe8a3;
+}
+
+.substage-node.is-specialist .substage-role {
+  color: #2f2358;
+}
+
+.specialty-banner {
+  margin-bottom: 4px;
+  padding: 4px 8px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #2d204d, #48327a);
+  border: 1.5px solid #ffd24c;
+  color: #fff6d9;
+  font-size: 9.8px;
+  line-height: 1.25;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.specialty-banner strong {
+  color: #ffd96a;
+}
+
+.review-delicate-box {
+  background: linear-gradient(180deg, #f7f3ff 0%, #e8e0fa 100%);
+  border: 2px solid #48327a;
+  border-radius: 12px;
+  padding: 9px;
+  margin-bottom: 4px;
+  color: #1f1638;
+}
+
+.rd-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  color: #2c1e52;
+  margin-bottom: 3px;
+}
+
+.rd-tip {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #3d2d66;
+  line-height: 1.3;
+  margin-bottom: 7px;
+}
+
+.review-pair-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.review-pair-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.review-pair-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 4px;
+  border-radius: 8px;
+  border: 1.5px solid #6b52a3;
+  background: #fffdf9;
+  color: #1e1338;
+  cursor: pointer;
+  line-height: 1.15;
+}
+
+.review-pair-btn strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: #2b1d52;
+}
+
+.review-pair-btn span {
+  font-size: 9px;
+  font-weight: 700;
+  color: #54427a;
+  text-align: center;
+  margin-top: 1px;
+}
+
+@media (max-height: 700px) {
+  .specialty-banner {
+    font-size: 9px;
+    padding: 2px 7px;
+    margin-bottom: 2px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+

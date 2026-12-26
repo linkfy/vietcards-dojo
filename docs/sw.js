@@ -1,13 +1,13 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v7-1';
+const CACHE_NAME = 'vietcards-dojo-v7-2';
 
 const CORE_ASSETS = [
   './',
   './index.html',
   './styles.css?v=71',
   './data/curriculum.js?v=70',
-  './sakuga.js?v=70',
-  './app.js?v=70',
+  './sakuga.js?v=72',
+  './app.js?v=72',
   './manifest.json',
   './assets/images/apple-touch-icon.png',
   './assets/images/icon-192.png',

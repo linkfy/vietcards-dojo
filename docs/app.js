@@ -724,7 +724,10 @@
   function hideCutin() {
     if (cutinTimer) { clearTimeout(cutinTimer); cutinTimer = null; }
     const sk = getSakuga();
-    if (sk && sk.cutinTimer) { clearTimeout(sk.cutinTimer); sk.cutinTimer = null; }
+    if (sk) {
+      if (sk.cutinTimer) { clearTimeout(sk.cutinTimer); sk.cutinTimer = null; }
+      sk.activeOverlayCleanup = null;
+    }
     const root = document.getElementById('cutin-root');
     if (root) { root.classList.add('hidden'); root.innerHTML = ''; }
   }
@@ -2110,15 +2113,16 @@
         triggerFx(`-${dmg}!`, 'fusion', 'fusion', '🐉 ¡DRAGÓN!', 'fusion', '+2T AURA');
         rewardHitCoins(sig.cards, 1.5 * (sigTier.cur.coinMult || 1));
         logTurnEntry({ vi: sig.vi, es: sig.spoken, audio: sig.audio, tone: tones[0], missed: false });
-        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
-          triggerPostureBreak(gym);
-        }
       },
       onDone: () => {
         if (!battle) return;
         battle.busyAction = false;
         battle.cinemaOpen = false;
-        if (!checkVictory(gym)) patchBattleUI();
+        if (checkVictory(gym)) return;
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+          triggerPostureBreak(gym);
+        }
+        patchBattleUI();
       },
     });
     patchBattleUI();
@@ -2296,16 +2300,15 @@
           triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${fusionOneMoreMsg}`, 'fusion', fusionHitCoins > 0 ? `+${fusionHitCoins} ₫` : null);
           showBossSpeech([{ vi: 'Câu hay!', es: '¡buena frase!' }], { stepMs: 200, holdMs: 1200 });
           logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
-
-          if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
-            triggerPostureBreak(gym);
-          }
         },
         onDone: () => {
           if (!battle) return;
           battle.busyAction = false;
           battle.cinemaOpen = false;
           if (checkVictory(gym)) return;
+          if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+            triggerPostureBreak(gym);
+          }
           if (isNewPhrase) toast(`📘 Guardada: ${exact.vi}`);
           if (battle.energy <= 0) {
             setTimeout(() => endPlayerAssault(), 520);
@@ -2396,16 +2399,15 @@
         const banner = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : null;
         triggerFx(isShielded ? `🛡 -${dmg}` : `-${dmg}`, isShielded ? 'shield' : '', 'slash', banner ? `${banner}${oneMoreMsg}` : (oneMoreMsg ? oneMoreMsg.slice(3) : null), isMissionHit || resonanceTone ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
         logTurnEntry({ vi: card.vi, es: card.spoken, audio: card.audio, tone: mainTone, missed: false });
-
-        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
-          triggerPostureBreak(gym);
-        }
       },
       onDone: () => {
         if (!battle) return;
         battle.busyAction = false;
         battle.cinemaOpen = false;
         if (checkVictory(gym)) return;
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+          triggerPostureBreak(gym);
+        }
         if (battle.energy <= 0) {
           setTimeout(() => endPlayerAssault(), 480);
         } else {

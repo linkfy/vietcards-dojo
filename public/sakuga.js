@@ -72,6 +72,7 @@
     shakeTimer: null,
     koTimer: null,
     cutinTimer: null,
+    activeOverlayCleanup: null,
     weatherParticles: [],
     arenaParticles: [],
     globalParticles: [],
@@ -744,6 +745,11 @@
       const { kind = 'vs', portrait = '', viText = 'CHIẾN!', subText = '', accent = '#ffd24c', dur = 680 } = opts;
       const root = document.getElementById('cutin-root');
       if (!root) return;
+      if (this.activeOverlayCleanup) {
+        const prev = this.activeOverlayCleanup;
+        this.activeOverlayCleanup = null;
+        prev(true);
+      }
       root.innerHTML = `<div class="p5-cutin ${kind}" id="cutin-skip" style="--cutin-accent:${accent}">
         <div class="p5-band">
           <div class="p5-halftone"></div>
@@ -772,6 +778,11 @@
       if (!root || !gym || !hero) {
         if (onDone) onDone();
         return;
+      }
+      if (this.activeOverlayCleanup) {
+        const prev = this.activeOverlayCleanup;
+        this.activeOverlayCleanup = null;
+        prev(true);
       }
       this.clearPendingTimers();
       if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
@@ -828,18 +839,22 @@
       }
 
       let finished = false;
-      const done = () => {
+      const done = (keepDom = false) => {
         if (finished) return;
         finished = true;
+        if (this.activeOverlayCleanup === done) this.activeOverlayCleanup = null;
         if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
         this.clearPendingTimers();
-        root.classList.add('hidden');
-        root.innerHTML = '';
+        if (!keepDom) {
+          root.classList.add('hidden');
+          root.innerHTML = '';
+        }
         if (onDone) onDone();
       };
+      this.activeOverlayCleanup = done;
 
       const goBtn = document.getElementById('btn-vs-go');
-      if (goBtn) goBtn.onclick = done;
+      if (goBtn) goBtn.onclick = () => done(false);
       const repBtn = document.getElementById('btn-vs-replay');
       if (repBtn) {
         repBtn.onclick = (e) => {
@@ -847,12 +862,12 @@
           if (onReplayAudio) onReplayAudio();
           // Extend auto-close slightly when replaying voice
           if (this.cutinTimer) clearTimeout(this.cutinTimer);
-          this.cutinTimer = setTimeout(done, 3400);
+          this.cutinTimer = setTimeout(() => done(false), 3400);
         };
       }
 
       const totalWait = isMuted ? 1600 : Math.max(2100, words.length * 280 + 1400);
-      this.cutinTimer = setTimeout(done, totalWait);
+      this.cutinTimer = setTimeout(() => done(false), totalWait);
     },
 
     playAttackCinema(opts = {}) {
@@ -867,6 +882,11 @@
         if (onImpact) onImpact();
         if (onDone) onDone();
         return;
+      }
+      if (this.activeOverlayCleanup) {
+        const prev = this.activeOverlayCleanup;
+        this.activeOverlayCleanup = null;
+        prev(true);
       }
       if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
 
@@ -936,23 +956,32 @@
       this.pendingTimers.push(impactTimer);
 
       let closed = false;
-      const finish = () => {
+      const finish = (keepDom = false) => {
         if (closed) return;
         closed = true;
+        if (this.activeOverlayCleanup === finish) this.activeOverlayCleanup = null;
         fireImpact();
         if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
         clearTimeout(impactTimer);
-        root.classList.add('hidden');
-        root.innerHTML = '';
+        if (!keepDom) {
+          root.classList.add('hidden');
+          root.innerHTML = '';
+        }
         if (onDone) onDone();
       };
+      this.activeOverlayCleanup = finish;
 
       const rEl = document.getElementById('atk-cinema-root');
-      if (rEl) rEl.onclick = finish;
-      this.cutinTimer = setTimeout(finish, cards.length >= 2 ? 1380 : 1020);
+      if (rEl) rEl.onclick = () => finish(false);
+      this.cutinTimer = setTimeout(() => finish(false), cards.length >= 2 ? 1380 : 1020);
     },
 
     playKoSequence(gym, phraseVi, onDone) {
+      if (this.activeOverlayCleanup) {
+        const prev = this.activeOverlayCleanup;
+        this.activeOverlayCleanup = null;
+        prev(true);
+      }
       const root = document.getElementById('cutin-root');
       this.hitstop(150, 'ko', 0.82, 0.3);
       this.speedlines({ cx: 0.78, cy: 0.25, color: '#fff8d6', accent: '#ffd24c', count: 44, dur: 900 });

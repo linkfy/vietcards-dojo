@@ -143,17 +143,20 @@
 
 /* Pantalla principal de batalla */
 .v12-battle {
-  min-height: 100dvh;
-  padding: 10px 12px 14px;
+  height: 100dvh;
+  max-height: 100dvh;
+  overflow: hidden;
+  padding: 8px 12px max(10px, env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .v12-battle-hud {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .v12-hud-top {
@@ -260,8 +263,10 @@
 .v12-stage-rival {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .v12-stage-enter {
@@ -270,10 +275,11 @@
 
 /* Misión en papel dó */
 .v12-mission {
-  padding: 11px 13px;
+  padding: 9px 12px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .v12-mission-head {
@@ -296,16 +302,17 @@
   font-family: var(--font-display);
   font-size: var(--fs-md);
   font-weight: 700;
-  line-height: 1.25;
+  line-height: 1.22;
   color: var(--lacquer-ink);
 }
 
 /* Bandeja de frase */
 .v12-tray {
-  padding: 10px 12px;
+  padding: 9px 11px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .v12-tray.is-ready {
@@ -323,17 +330,21 @@
 }
 
 .v12-tray-slots {
-  min-height: 44px;
+  min-height: 40px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
   align-items: center;
   gap: 7px;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
 }
 
 .v12-tray-empty {
   width: 100%;
   text-align: center;
-  padding: 9px 10px;
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
   border: 1px dashed rgba(239, 230, 213, 0.24);
   font-size: var(--fs-xs);
@@ -344,6 +355,8 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  flex-shrink: 0;
+  white-space: nowrap;
   padding: 6px 10px;
   border-radius: 10px;
   background: var(--lacquer-paper);
@@ -371,8 +384,10 @@
 .v12-hand-wrap {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-top: auto;
+  gap: 6px;
+  flex: 1;
+  min-height: 0;
+  margin-top: 0;
 }
 
 .v12-hand-head {
@@ -382,12 +397,25 @@
   font-size: var(--fs-xs);
   color: var(--text-muted);
   font-weight: 600;
+  flex-shrink: 0;
 }
 
 .v12-hand-grid {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-rows: 1fr 1fr;
+  gap: 8px;
+  max-height: 244px;
+  margin-top: auto;
+}
+
+.v12-hand-grid .v12-card {
+  min-height: 0;
+  height: 100%;
+  padding: 6px 6px;
+  gap: 2px;
 }
 
 /* Tarjeta de resultado (dado o golpe débil) */
@@ -449,20 +477,42 @@
 
 /* Turno rival */
 .v12-rival-arena {
-  padding: 16px 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
+  gap: 10px;
   border-color: var(--border-gold);
   background: radial-gradient(circle at 50% 0%, rgba(181, 43, 36, 0.34), rgba(35, 26, 23, 0.98) 70%);
+  flex-shrink: 0;
+}
+
+.v12-rival-hero-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+}
+
+.v12-rival-hero-row .v12-avatar {
+  width: 52px;
+  height: 52px;
+  border-width: 2px;
+  box-shadow: var(--shadow-gold);
+}
+
+.v12-rival-hero-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .v12-rival-hero-name {
   margin: 0;
   font-family: var(--font-display);
-  font-size: var(--fs-lg);
+  font-size: var(--fs-md);
   font-weight: 700;
   color: var(--lacquer-ivory);
 }
@@ -477,20 +527,27 @@
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .v12-rival-cards-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.v12-rival-cards-row .v12-card {
+  min-height: 82px;
+  padding: 7px 6px;
+  gap: 2px;
 }
 
 .v12-defense-panel {
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
+  flex-shrink: 0;
 }
 
 .v12-defense-question {
@@ -504,13 +561,13 @@
 .v12-defense-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .v12-defense-btn {
   width: 100%;
-  min-height: 48px;
-  padding: 11px 14px;
+  min-height: 44px;
+  padding: 9px 12px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -603,19 +660,19 @@
   color: var(--lacquer-ink);
 }
 
-/* Ajuste compacto para iPhone SE (375x667) */
+/* Ajuste compacto para iPhone SE (375x667) y Safari móvil con barra inferior */
 @media (max-height: 700px) {
   .v12-battle {
-    padding: 8px 10px 10px;
-    gap: 7px;
-  }
-
-  .v12-battle-hud {
+    padding: 6px 10px max(8px, env(safe-area-inset-bottom));
     gap: 6px;
   }
 
+  .v12-battle-hud {
+    gap: 5px;
+  }
+
   .v12-enemy-bar {
-    padding: 7px 10px;
+    padding: 6px 9px;
     gap: 5px;
   }
 
@@ -624,9 +681,14 @@
     gap: 4px;
   }
 
+  .v12-stage-player,
+  .v12-stage-rival {
+    gap: 6px;
+  }
+
   .v12-mission {
-    padding: 8px 11px;
-    gap: 4px;
+    padding: 7px 10px;
+    gap: 3px;
   }
 
   .v12-mission-text {
@@ -634,7 +696,7 @@
   }
 
   .v12-tray {
-    padding: 8px 10px;
+    padding: 7px 9px;
     gap: 6px;
   }
 
@@ -643,42 +705,42 @@
   }
 
   .v12-hand-grid {
-    gap: 8px;
+    gap: 6px;
+    max-height: 224px;
   }
 
-  .v12-card {
-    min-height: 98px;
-    padding: 7px 6px 6px;
-    gap: 2px;
+  .v12-hand-grid .v12-card {
+    padding: 5px 5px;
+    gap: 1px;
   }
 
   .v12-card-word {
-    font-size: 18px;
+    font-size: 17px;
   }
 
   .v12-btn-primary,
   .v12-btn-secondary {
-    min-height: 40px;
-    padding: 7px 12px;
-  }
-
-  .v12-avatar.is-lg {
-    width: 64px;
-    height: 64px;
+    min-height: 38px;
+    padding: 6px 12px;
   }
 
   .v12-rival-arena {
-    padding: 12px;
-    gap: 9px;
+    padding: 9px 10px;
+    gap: 7px;
+  }
+
+  .v12-rival-cards-row .v12-card {
+    min-height: 74px;
+    padding: 5px;
   }
 
   .v12-defense-panel {
-    padding: 11px;
-    gap: 8px;
+    padding: 10px;
+    gap: 7px;
   }
 
   .v12-defense-btn {
-    min-height: 44px;
-    padding: 9px 12px;
+    min-height: 40px;
+    padding: 8px 11px;
   }
 }

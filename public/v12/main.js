@@ -16,6 +16,7 @@ import { playClip, playSfx, toggleMute } from './systems/audio.js';
 import { renderLobby, renderBattleScreen } from './ui/screens/battleScreen.js';
 
 const root = document.getElementById('v12-root');
+let pendingAudioTimer = null;
 
 const appState = {
   rivals: [],
@@ -29,6 +30,13 @@ const appState = {
     animateModal: false,
   },
 };
+
+function clearPendingAudio() {
+  if (pendingAudioTimer !== null) {
+    clearTimeout(pendingAudioTimer);
+    pendingAudioTimer = null;
+  }
+}
 
 function syncAudioButtons() {
   if (!root) return;
@@ -52,6 +60,7 @@ function render() {
 }
 
 function triggerAudio(src) {
+  clearPendingAudio();
   if (!src) return;
   appState.ui.playingSrc = src;
   syncAudioButtons();
@@ -63,7 +72,17 @@ function triggerAudio(src) {
   });
 }
 
+function scheduleAudio(src, delayMs) {
+  clearPendingAudio();
+  if (!src) return;
+  pendingAudioTimer = setTimeout(() => {
+    pendingAudioTimer = null;
+    triggerAudio(src);
+  }, delayMs);
+}
+
 function startBattle(rivalId) {
+  clearPendingAudio();
   const rival = appState.rivals.find((r) => r.id === rivalId) || appState.rivals[0];
   if (!rival) return;
   appState.battle = createBattle(rival);
@@ -72,8 +91,12 @@ function startBattle(rivalId) {
   appState.ui.animateStage = true;
   appState.ui.animateResult = false;
   appState.ui.animateModal = false;
-  playSfx('tap');
   render();
+  if (appState.battle.mission && appState.battle.mission.audio) {
+    triggerAudio(appState.battle.mission.audio);
+  } else {
+    playSfx('tap');
+  }
 }
 
 function handleAction(action, target) {
@@ -90,6 +113,7 @@ function handleAction(action, target) {
   }
 
   if (action === 'toggle-mute') {
+    clearPendingAudio();
     toggleMute();
     appState.ui.playingSrc = '';
     render();
@@ -99,12 +123,21 @@ function handleAction(action, target) {
   if (!battle) return;
 
   switch (action) {
-    case 'toggle-card':
-      toggleCardInTray(battle, target.dataset.cardId);
-      playSfx('tap');
+    case 'toggle-card': {
+      clearPendingAudio();
+      const cardId = target.dataset.cardId;
+      const card = battle.hand.find((c) => c.id === cardId);
+      toggleCardInTray(battle, cardId);
       render();
+      if (card && card.audio) {
+        playClip(card.audio);
+      } else {
+        playSfx('tap');
+      }
       break;
+    }
     case 'clear-tray':
+      clearPendingAudio();
       clearTray(battle);
       playSfx('tap');
       render();
@@ -112,46 +145,69 @@ function handleAction(action, target) {
     case 'play-phrase': {
       const result = playPhrase(battle);
       if (!result) return;
+      clearPendingAudio();
       appState.ui.animateResult = true;
       if (battle.phase === 'victory') {
         playSfx('victory');
+        render();
+        if (result.audio) {
+          scheduleAudio(result.audio, 220);
+        }
       } else if (result.kind === 'hit') {
         playSfx(result.isCrit ? 'crit' : 'die');
         appState.ui.dieRolling = true;
         setTimeout(() => {
           appState.ui.dieRolling = false;
         }, 560);
+        render();
+        if (result.audio) {
+          scheduleAudio(result.audio, 180);
+        }
       } else {
         playSfx('weak');
+        render();
+        if (result.correction && result.correction.audio) {
+          scheduleAudio(result.correction.audio, 160);
+        }
       }
-      render();
       break;
     }
     case 'go-rival-turn':
       if (battle.phase !== 'player_result') return;
+      clearPendingAudio();
       startRivalTurn(battle);
       appState.ui.animateStage = true;
-      playSfx('tap');
       render();
       if (battle.rivalAttack && battle.rivalAttack.audio) {
         triggerAudio(battle.rivalAttack.audio);
+      } else {
+        playSfx('tap');
       }
       break;
     case 'pick-defense': {
       const def = resolveDefense(battle, target.dataset.optionId);
       if (!def) return;
+      clearPendingAudio();
       appState.ui.animateResult = true;
       if (battle.phase === 'defeat') playSfx('defeat');
       else playSfx(def.isCorrect ? 'block' : 'weak');
       render();
+      if (def.audio) {
+        scheduleAudio(def.audio, 180);
+      }
       break;
     }
     case 'go-player-turn':
       if (battle.phase !== 'rival_result') return;
+      clearPendingAudio();
       advanceToPlayerTurn(battle);
       appState.ui.animateStage = true;
-      playSfx('tap');
       render();
+      if (battle.mission && battle.mission.audio) {
+        triggerAudio(battle.mission.audio);
+      } else {
+        playSfx('tap');
+      }
       break;
     case 'open-retreat':
       appState.ui.showRetreatModal = true;
@@ -164,6 +220,7 @@ function handleAction(action, target) {
       break;
     case 'confirm-retreat':
     case 'exit-lobby':
+      clearPendingAudio();
       appState.battle = null;
       appState.ui.showRetreatModal = false;
       appState.ui.playingSrc = '';

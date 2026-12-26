@@ -92,6 +92,10 @@ function renderHud(battle) {
         </button>
       </div>
 
+      ${
+        isRivalPhase
+          ? ''
+          : `
       <div class="v12-panel v12-enemy-bar">
         <div class="v12-enemy-row">
           <img class="v12-avatar is-sm" src="${escapeHtml(rival.portrait)}" alt="${escapeHtml(rival.name)}" />
@@ -106,7 +110,8 @@ function renderHud(battle) {
         <div class="v12-meter" aria-label="Vida del rival">
           <div class="v12-meter-fill is-enemy" style="width:${enemyPct}%"></div>
         </div>
-      </div>
+      </div>`
+      }
 
       <div class="v12-status-grid">
         <div class="v12-panel v12-status-box">
@@ -234,6 +239,10 @@ function renderPlayerStage(battle, ui) {
           `
       }
 
+      ${
+        isResult
+          ? ''
+          : `
       <section class="v12-hand-wrap">
         <div class="v12-hand-head">
           <span>Tu mano (${battle.hand.length})</span>
@@ -243,12 +252,9 @@ function renderPlayerStage(battle, ui) {
           ${battle.hand
             .map((card) => {
               const order = battle.tray.indexOf(card.id) + 1;
-              let cardState = order > 0 ? 'selected' : 'normal';
-              if (isResult && order > 0) {
-                cardState = res.kind === 'hit' ? 'valid' : 'error';
-              }
+              const cardState = order > 0 ? 'selected' : 'normal';
               return renderCard(card, {
-                interactive: !isResult,
+                interactive: true,
                 order,
                 state: cardState,
                 noAids: battle.rival.noAids,
@@ -256,7 +262,8 @@ function renderPlayerStage(battle, ui) {
             })
             .join('')}
         </div>
-      </section>
+      </section>`
+      }
     </div>
   `;
 }
@@ -266,14 +273,23 @@ function renderRivalStage(battle, ui) {
   const def = battle.lastDefense;
   const isResult = battle.phase === 'rival_result' && def;
   const isToneQuestion = atk.question.toLowerCase().includes('tono');
+  const enemyPct = Math.max(0, Math.min(100, Math.round((battle.enemyHp / battle.enemyMaxHp) * 100)));
 
   return `
     <div class="v12-stage-rival${ui.animateStage ? ' v12-stage-enter' : ''}">
       <section class="v12-panel v12-rival-arena">
-        <img class="v12-avatar is-lg" src="${escapeHtml(battle.rival.portrait)}" alt="${escapeHtml(battle.rival.name)}" />
-        <div>
-          <h2 class="v12-rival-hero-name">${escapeHtml(battle.rival.name)}</h2>
-          <div class="v12-rival-hero-trait">${escapeHtml(battle.rival.trait)}</div>
+        <div class="v12-rival-hero-row">
+          <img class="v12-avatar" src="${escapeHtml(battle.rival.portrait)}" alt="${escapeHtml(battle.rival.name)}" />
+          <div class="v12-rival-hero-meta">
+            <div class="v12-enemy-name-line">
+              <h2 class="v12-rival-hero-name">${escapeHtml(battle.rival.name)}</h2>
+              <span class="v12-hp-num">${battle.enemyHp}/${battle.enemyMaxHp}</span>
+            </div>
+            <div class="v12-rival-hero-trait">${escapeHtml(battle.rival.trait)}</div>
+            <div class="v12-meter" aria-label="Vida del rival">
+              <div class="v12-meter-fill is-enemy" style="width:${enemyPct}%"></div>
+            </div>
+          </div>
         </div>
 
         <div class="v12-rival-cards-block">
@@ -295,36 +311,6 @@ function renderRivalStage(battle, ui) {
         </div>
       </section>
 
-      <section class="v12-paper v12-defense-panel">
-        <div class="v12-mission-head">
-          <span class="v12-mission-tag" style="display:inline-flex;align-items:center;gap:6px">
-            ${icon('shield', 16)} Defiéndete
-          </span>
-        </div>
-        <p class="v12-defense-question">${escapeHtml(atk.question)}</p>
-        <div class="v12-defense-list">
-          ${atk.options
-            .map((opt) => {
-              let cls = 'v12-defense-btn';
-              let badge = '';
-              if (isResult) {
-                if (opt.correct) {
-                  cls += ' is-correct';
-                  badge = icon('check', 18);
-                } else if (def.optionId === opt.id && !opt.correct) {
-                  cls += ' is-wrong';
-                  badge = icon('close', 18);
-                }
-              }
-              return `<button type="button" class="${cls}" data-action="pick-defense" data-option-id="${escapeHtml(opt.id)}" ${isResult ? 'disabled' : ''}>
-                <span>${escapeHtml(opt.label)}</span>
-                ${badge}
-              </button>`;
-            })
-            .join('')}
-        </div>
-      </section>
-
       ${
         isResult
           ? def.isCorrect
@@ -336,10 +322,15 @@ function renderRivalStage(battle, ui) {
                   </strong>
                   <span class="v12-dmg-num">-${def.dmg} HP</span>
                 </div>
-                <p class="v12-result-text">Redujiste el ataque de ${def.baseAtk} a ${def.dmg} HP.</p>
-                <button type="button" class="v12-btn-primary" data-action="go-player-turn">
-                  <span>Siguiente turno</span>
-                </button>
+                <p class="v12-result-text">
+                  «${escapeHtml(def.vi)}» → <strong style="color:var(--lacquer-gold)">${escapeHtml(def.correctLabel)}</strong>. Redujiste el golpe de ${def.baseAtk} a ${def.dmg} HP.
+                </p>
+                <div class="v12-tray-actions">
+                  ${renderAudioButton(def.audio, 'Oír', true, ui.playingSrc)}
+                  <button type="button" class="v12-btn-primary" data-action="go-player-turn">
+                    <span>Siguiente turno</span>
+                  </button>
+                </div>
               </div>
             `
             : `
@@ -356,7 +347,24 @@ function renderRivalStage(battle, ui) {
                 </button>
               </div>
             `
-          : ''
+          : `
+      <section class="v12-paper v12-defense-panel">
+        <div class="v12-mission-head">
+          <span class="v12-mission-tag" style="display:inline-flex;align-items:center;gap:6px">
+            ${icon('shield', 16)} Defiéndete
+          </span>
+        </div>
+        <p class="v12-defense-question">${escapeHtml(atk.question)}</p>
+        <div class="v12-defense-list">
+          ${atk.options
+            .map(
+              (opt) => `<button type="button" class="v12-defense-btn" data-action="pick-defense" data-option-id="${escapeHtml(opt.id)}">
+                <span>${escapeHtml(opt.label)}</span>
+              </button>`
+            )
+            .join('')}
+        </div>
+      </section>`
       }
     </div>
   `;

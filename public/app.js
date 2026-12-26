@@ -7,6 +7,8 @@
   const RECIPES_MAP = Object.fromEntries(DATA.RECIPES.map((r) => [r.id, r]));
   const GYMS_MAP = Object.fromEntries(DATA.GYMS.map((g) => [g.id, g]));
   const UPGRADES_MAP = Object.fromEntries(DATA.DOJO_UPGRADES.map((u) => [u.id, u]));
+  const HEROES_MAP = Object.fromEntries((DATA.HEROES || []).map((h) => [h.id, h]));
+  const COSMETICS_MAP = Object.fromEntries((DATA.COSMETICS || []).map((c) => [c.id, c]));
 
   // ---------------- STATE & LOCALSTORAGE PERSISTENCE ----------------
   function createDefaultSave() {
@@ -70,6 +72,23 @@
         dragonUnleashed: 0,
         rouletteSpins: 0,
         endlessWaves: 0,
+        clashesWon: 0,
+        postureBreaks: 0,
+        koFinishers: 0,
+        toneResonances: 0,
+      },
+      fxReduced: false,
+      gacha: {
+        lastFreeDate: '',
+        pity: 0,
+        totalPulls: 0,
+        heroes: { kai: 1 },
+        heroShards: {},
+        cosmetics: ['aura_default', 'skin_default', 'title_default'],
+        equippedHero: 'kai',
+        equippedAura: 'aura_default',
+        equippedSkin: 'skin_default',
+        equippedTitle: 'title_default',
       },
       lastSaved: Date.now(),
     };
@@ -116,6 +135,24 @@
         sfxMuted: !!parsed.sfxMuted,
         bgmMuted: !!parsed.bgmMuted,
         fastFlow: parsed.fastFlow !== false,
+        fxReduced: !!parsed.fxReduced,
+        gacha: (() => {
+          const g = parsed.gacha && typeof parsed.gacha === 'object' ? parsed.gacha : {};
+          const heroes = { kai: 1, ...(g.heroes || {}) };
+          const cos = Array.isArray(g.cosmetics) ? [...new Set(['aura_default', 'skin_default', 'title_default', ...g.cosmetics])] : ['aura_default', 'skin_default', 'title_default'];
+          return {
+            lastFreeDate: g.lastFreeDate || '',
+            pity: Number(g.pity || 0),
+            totalPulls: Number(g.totalPulls || 0),
+            heroes,
+            heroShards: { ...(g.heroShards || {}) },
+            cosmetics: cos,
+            equippedHero: g.equippedHero && heroes[g.equippedHero] ? g.equippedHero : 'kai',
+            equippedAura: g.equippedAura && cos.includes(g.equippedAura) ? g.equippedAura : 'aura_default',
+            equippedSkin: g.equippedSkin && cos.includes(g.equippedSkin) ? g.equippedSkin : 'skin_default',
+            equippedTitle: g.equippedTitle && cos.includes(g.equippedTitle) ? g.equippedTitle : 'title_default',
+          };
+        })(),
         dailyStreak: parsed.dailyStreak && typeof parsed.dailyStreak === 'object'
           ? { count: parsed.dailyStreak.count || 0, lastDate: parsed.dailyStreak.lastDate || '' }
           : base.dailyStreak,
@@ -359,6 +396,120 @@
     } catch (_e) {}
   }
 
+  let clashHumOsc = null;
+  let clashHumGain = null;
+  let clashHumFilter = null;
+
+  function sfxDuckScale() {
+    return Date.now() < bgmDuckUntil ? 0.38 : 1.0;
+  }
+
+  function playToneAttackSfx(toneId) {
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const d = sfxDuckScale();
+      if (toneId === 'ngang') {
+        playTone(523.25, 523.25, 'sine', 0, 0.16, 0.09 * d);
+        playNoiseBurst(2100, 3.0, 0.07, 0.04 * d);
+      } else if (toneId === 'huyen') {
+        playTone(420, 145, 'triangle', 0, 0.2, 0.1 * d);
+      } else if (toneId === 'sac') {
+        playTone(280, 940, 'triangle', 0, 0.16, 0.1 * d);
+        playNoiseBurst(2500, 2.2, 0.06, 0.045 * d);
+      } else if (toneId === 'hoi') {
+        playTone(410, 190, 'triangle', 0, 0.11, 0.09 * d);
+        playTone(190, 540, 'triangle', 0.1, 0.12, 0.09 * d);
+      } else if (toneId === 'nga') {
+        playTone(340, 520, 'sawtooth', 0, 0.075, 0.055 * d);
+        playTone(620, 1140, 'sawtooth', 0.12, 0.1, 0.055 * d);
+      } else if (toneId === 'nang') {
+        playTone(118, 38, 'sine', 0, 0.22, 0.2 * d);
+        playNoiseBurst(300, 1.3, 0.11, 0.09 * d);
+      }
+    } catch (_e) {}
+  }
+
+  function playParryClang() {
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      playTone(1180, 1560, 'triangle', 0, 0.16, 0.13);
+      playTone(1860, 2480, 'sine', 0.02, 0.22, 0.1);
+      playNoiseBurst(3200, 2.8, 0.09, 0.09);
+    } catch (_e) {}
+  }
+
+  function playBreakGlass() {
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      playTaiko();
+      playNoiseBurst(2900, 1.4, 0.26, 0.14);
+      playTone(1480, 380, 'triangle', 0.01, 0.28, 0.11);
+      playTone(980, 220, 'sawtooth', 0.06, 0.24, 0.06);
+    } catch (_e) {}
+  }
+
+  function startClashHum() {
+    stopClashHum();
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      const osc = audioCtx.createOscillator();
+      const filter = audioCtx.createBiquadFilter();
+      const gain = audioCtx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(62, audioCtx.currentTime);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(180, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.032, audioCtx.currentTime);
+      osc.connect(filter);
+      filter.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      clashHumOsc = osc;
+      clashHumFilter = filter;
+      clashHumGain = gain;
+    } catch (_e) {}
+  }
+
+  function updateClashHum(urgency01) {
+    if (!clashHumFilter || !clashHumGain || !audioCtx) return;
+    try {
+      const t = audioCtx.currentTime;
+      const duck = Date.now() < bgmDuckUntil ? 0.35 : 1.0;
+      clashHumFilter.frequency.setTargetAtTime(180 + urgency01 * 560, t, 0.08);
+      clashHumGain.gain.setTargetAtTime((0.024 + urgency01 * 0.03) * duck, t, 0.08);
+    } catch (_e) {}
+  }
+
+  function stopClashHum() {
+    if (clashHumOsc) {
+      try { clashHumOsc.stop(); clashHumOsc.disconnect(); } catch (_e) {}
+      clashHumOsc = null;
+    }
+    if (clashHumFilter) { try { clashHumFilter.disconnect(); } catch (_e) {} clashHumFilter = null; }
+    if (clashHumGain) { try { clashHumGain.disconnect(); } catch (_e) {} clashHumGain = null; }
+  }
+
+  function playKoSwell() {
+    if (state.sfxMuted) return;
+    try {
+      unlockAudioContext();
+      if (!audioCtx || audioCtx.state !== 'running') return;
+      playTaiko();
+      playGong();
+      playTone(98, 196, 'sawtooth', 0.04, 0.68, 0.055);
+      playTone(523.25, 1046.5, 'triangle', 0.14, 0.62, 0.09);
+      playNoiseBurst(2600, 1.5, 0.34, 0.075);
+    } catch (_e) {}
+  }
+
   // Soft procedural pentatonic đàn tranh + trống ambient BGM (auto-ducks on MP3 speech!)
   function ensureBgmLoop() {
     if (bgmTimer || typeof setInterval !== 'function') return;
@@ -440,352 +591,98 @@
     }
   }
 
-  // ---------------- DUAL-CANVAS FX ENGINE (60fps DPR-safe) ----------------
+  // ---------------- SAKUGA ANIME FX BRIDGE (delegates to public/sakuga.js) ----------------
+  function getSakuga() {
+    return typeof window !== 'undefined' && window.Sakuga ? window.Sakuga : null;
+  }
+
+  function applyReducedMotionPref() {
+    const sk = getSakuga();
+    const sysReduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (sk) sk.setReducedMotion(!!(state.fxReduced || sysReduce));
+  }
+
   const FX = {
-    globalCanvas: null,
-    globalCtx: null,
-    globalParticles: [],
-    flyingCoins: [],
-    globalRaf: null,
-    arenaCanvas: null,
-    arenaCtx: null,
-    arenaParticles: [],
-    weatherParticles: [],
-    projectiles: [],
-    slashes: [],
-    arenaTheme: 'hanoi',
-    arenaRaf: null,
-    initGlobal() {
-      const c = document.getElementById('global-fx-canvas');
-      if (!c || !c.getContext) return;
-      this.globalCanvas = c;
-      this.globalCtx = c.getContext('2d');
-      this.resizeCanvas(c, this.globalCtx);
-    },
-    attachArena(canvas, theme) {
-      if (!canvas || !canvas.getContext) return;
-      this.arenaCanvas = canvas;
-      this.arenaCtx = canvas.getContext('2d');
-      this.arenaTheme = theme || 'hanoi';
-      this.arenaParticles = [];
-      this.projectiles = [];
-      this.slashes = [];
-      this.weatherParticles = [];
-      this.resizeCanvas(canvas, this.arenaCtx);
-      const count = 14;
-      for (let i = 0; i < count; i++) this.weatherParticles.push(this.makeWeather(true));
-      this.startArenaLoop();
-    },
-    detachArena() {
-      if (this.arenaRaf && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.arenaRaf);
-      this.arenaRaf = null;
-      this.arenaCanvas = null;
-      this.arenaCtx = null;
-    },
-    resizeCanvas(c, ctx) {
-      if (!c || !ctx) return;
-      const dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
-      const rect = c.getBoundingClientRect ? c.getBoundingClientRect() : { width: 390, height: 150 };
-      const w = Math.max(1, Math.round(rect.width));
-      const h = Math.max(1, Math.round(rect.height));
-      if (c.width !== w * dpr || c.height !== h * dpr) {
-        c.width = w * dpr;
-        c.height = h * dpr;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c._cssW = w;
-      c._cssH = h;
-    },
-    makeWeather(randomY = false) {
-      const w = (this.arenaCanvas && this.arenaCanvas._cssW) || 370;
-      const h = (this.arenaCanvas && this.arenaCanvas._cssH) || 150;
-      const th = this.arenaTheme;
-      if (th === 'hanoi') return { x: Math.random() * w, y: randomY ? Math.random() * h : -8, vx: 0.25 + Math.random() * 0.3, vy: 0.35 + Math.random() * 0.45, r: 2.5 + Math.random() * 2.5, c: '#ffb7d5', a: 0.7 };
-      if (th === 'saigon') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.4, vy: -(0.35 + Math.random() * 0.55), r: 1.8 + Math.random() * 2.2, c: '#ffd07d', a: 0.65 };
-      if (th === 'hoian') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 10, vx: (Math.random() - 0.5) * 0.25, vy: -(0.45 + Math.random() * 0.4), r: 3.5 + Math.random() * 2.5, c: '#ffaf42', a: 0.85, glow: true };
-      if (th === 'halong') return { x: randomY ? Math.random() * w : -12, y: Math.random() * h, vx: 0.65 + Math.random() * 0.5, vy: (Math.random() - 0.5) * 0.12, r: 4 + Math.random() * 5, c: '#a4f3f5', a: 0.22 };
-      if (th === 'hue') return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.45, vy: -(0.6 + Math.random() * 0.6), r: 2 + Math.random() * 2.5, c: '#ff5d47', a: 0.78 };
-      return { x: Math.random() * w, y: randomY ? Math.random() * h : h + 8, vx: (Math.random() - 0.5) * 0.5, vy: -(0.5 + Math.random() * 0.7), r: 2 + Math.random() * 2, c: '#66ffd1', a: 0.8, glow: true };
-    },
-    startArenaLoop() {
-      if (this.arenaRaf || typeof requestAnimationFrame !== 'function') return;
-      const tick = () => {
-        if (!this.arenaCanvas || !this.arenaCtx) { this.arenaRaf = null; return; }
-        this.resizeCanvas(this.arenaCanvas, this.arenaCtx);
-        const ctx = this.arenaCtx;
-        const w = this.arenaCanvas._cssW || 370;
-        const h = this.arenaCanvas._cssH || 150;
-        ctx.clearRect(0, 0, w, h);
-
-        // Weather ambient layer
-        for (let i = 0; i < this.weatherParticles.length; i++) {
-          const p = this.weatherParticles[i];
-          p.x += p.vx;
-          p.y += p.vy;
-          if (p.y < -14 || p.y > h + 14 || p.x < -16 || p.x > w + 16) {
-            this.weatherParticles[i] = this.makeWeather(false);
-            continue;
-          }
-          ctx.globalAlpha = p.a;
-          if (p.glow) { ctx.shadowBlur = 10; ctx.shadowColor = p.c; } else { ctx.shadowBlur = 0; }
-          ctx.fillStyle = p.c;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.shadowBlur = 0;
-        ctx.globalAlpha = 1;
-
-        // Curved Bézier projectiles
-        const now = Date.now();
-        for (let i = this.projectiles.length - 1; i >= 0; i--) {
-          const pr = this.projectiles[i];
-          const t = Math.min(1, (now - pr.t0) / pr.dur);
-          const u = 1 - t;
-          const x = u * u * pr.x0 + 2 * u * t * pr.cx + t * t * pr.x1;
-          const y = u * u * pr.y0 + 2 * u * t * pr.cy + t * t * pr.y1;
-          this.arenaParticles.push({ x, y, vx: (Math.random() - 0.5) * 1.4, vy: (Math.random() - 0.5) * 1.4, r: pr.r * 0.6, life: 1, decay: 0.09, c: pr.color });
-          ctx.save();
-          ctx.shadowBlur = 16;
-          ctx.shadowColor = pr.color;
-          ctx.fillStyle = '#fffde6';
-          ctx.beginPath();
-          ctx.arc(x, y, pr.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
-          if (t >= 1) {
-            this.projectiles.splice(i, 1);
-            if (pr.onImpact) pr.onImpact();
-          }
-        }
-
-        // Calligraphic slashes
-        for (let i = this.slashes.length - 1; i >= 0; i--) {
-          const sl = this.slashes[i];
-          sl.life -= 0.08;
-          if (sl.life <= 0) { this.slashes.splice(i, 1); continue; }
-          ctx.save();
-          ctx.globalAlpha = sl.life;
-          ctx.strokeStyle = sl.color;
-          ctx.lineWidth = sl.w * sl.life;
-          ctx.lineCap = 'round';
-          ctx.shadowBlur = 12;
-          ctx.shadowColor = sl.color;
-          ctx.beginPath();
-          ctx.moveTo(sl.x1, sl.y1);
-          ctx.quadraticCurveTo(sl.cx, sl.cy, sl.x2, sl.y2);
-          ctx.stroke();
-          ctx.restore();
-        }
-
-        // Combat burst particles
-        for (let i = this.arenaParticles.length - 1; i >= 0; i--) {
-          const p = this.arenaParticles[i];
-          p.x += p.vx;
-          p.y += p.vy;
-          p.vy += p.g || 0;
-          p.life -= p.decay;
-          if (p.life <= 0) { this.arenaParticles.splice(i, 1); continue; }
-          ctx.globalAlpha = p.life;
-          ctx.fillStyle = p.c;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, Math.max(0.6, p.r * p.life), 0, Math.PI * 2);
-          ctx.fill();
-        }
-        ctx.globalAlpha = 1;
-        this.arenaRaf = requestAnimationFrame(tick);
-      };
-      this.arenaRaf = requestAnimationFrame(tick);
-    },
+    initGlobal() { applyReducedMotionPref(); const sk = getSakuga(); if (sk) sk.initGlobal(); },
+    attachArena(canvas, climate = 'hanoi') { applyReducedMotionPref(); const sk = getSakuga(); if (sk) sk.attachArena(canvas, climate); },
+    detachArena() { const sk = getSakuga(); if (sk) sk.detachArena(); },
     launchProjectile(fromPlayer, color, onImpact, dur = 240) {
-      if (!this.arenaCanvas) { if (onImpact) onImpact(); return; }
-      const w = this.arenaCanvas._cssW || 370;
-      const h = this.arenaCanvas._cssH || 150;
-      const x0 = fromPlayer ? w * 0.2 : w * 0.8;
-      const y0 = fromPlayer ? h * 0.72 : h * 0.28;
-      const x1 = fromPlayer ? w * 0.8 : w * 0.2;
-      const y1 = fromPlayer ? h * 0.28 : h * 0.72;
-      const cx = w * 0.5;
-      const cy = fromPlayer ? h * 0.14 : h * 0.86;
-      this.projectiles.push({ x0, y0, x1, y1, cx, cy, r: 7.5, color, dur, t0: Date.now(), onImpact });
+      const sk = getSakuga();
+      if (sk) sk.launchProjectile(fromPlayer, color, onImpact, dur);
+      else if (onImpact) onImpact();
     },
-    burstArena(fromEnemy, colors, count = 18) {
-      if (!this.arenaCanvas) return;
-      const w = this.arenaCanvas._cssW || 370;
-      const h = this.arenaCanvas._cssH || 150;
-      const ox = fromEnemy ? w * 0.8 : w * 0.2;
-      const oy = fromEnemy ? h * 0.34 : h * 0.66;
-      for (let i = 0; i < count; i++) {
-        const ang = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-        const spd = 2.1 + Math.random() * 4.5;
-        this.arenaParticles.push({
-          x: ox, y: oy, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, g: 0.12,
-          r: 2.5 + Math.random() * 3.5, life: 1, decay: 0.032 + Math.random() * 0.025,
-          c: colors[i % colors.length],
-        });
-      }
-      this.slashes.push({
-        x1: ox - 32, y1: oy + 24, x2: ox + 32, y2: oy - 24,
-        cx: ox + (Math.random() - 0.5) * 20, cy: oy - 12,
-        w: 7, life: 1, color: colors[0],
-      });
+    launchToneAttack(tones, fromPlayer, opts = {}) {
+      const sk = getSakuga();
+      if (sk) sk.launchToneAttack(tones, fromPlayer, opts);
+      else if (opts.onImpact) opts.onImpact();
     },
-    startGlobalLoop() {
-      if (this.globalRaf || typeof requestAnimationFrame !== 'function') return;
-      if (!this.globalCanvas) this.initGlobal();
-      if (!this.globalCanvas || !this.globalCtx) return;
-      const tick = () => {
-        if (!this.globalParticles.length && !this.flyingCoins.length) {
-          this.globalCtx.clearRect(0, 0, this.globalCanvas._cssW || 400, this.globalCanvas._cssH || 844);
-          this.globalRaf = null;
-          return;
-        }
-        this.resizeCanvas(this.globalCanvas, this.globalCtx);
-        const ctx = this.globalCtx;
-        const w = this.globalCanvas._cssW || 390;
-        const h = this.globalCanvas._cssH || 844;
-        ctx.clearRect(0, 0, w, h);
-
-        for (let i = this.globalParticles.length - 1; i >= 0; i--) {
-          const p = this.globalParticles[i];
-          p.x += p.vx;
-          p.y += p.vy;
-          p.vy += p.g;
-          p.rot += p.vr;
-          p.life -= p.decay;
-          if (p.life <= 0) { this.globalParticles.splice(i, 1); continue; }
-          ctx.save();
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.rot);
-          ctx.globalAlpha = p.life;
-          ctx.fillStyle = p.c;
-          if (p.shape === 'rect') ctx.fillRect(-p.r, -p.r * 0.55, p.r * 2, p.r * 1.1);
-          else { ctx.beginPath(); ctx.arc(0, 0, p.r, 0, Math.PI * 2); ctx.fill(); }
-          ctx.restore();
-        }
-
-        const now = Date.now();
-        for (let i = this.flyingCoins.length - 1; i >= 0; i--) {
-          const fc = this.flyingCoins[i];
-          const t = Math.min(1, (now - fc.t0) / fc.dur);
-          const e = 1 - Math.pow(1 - t, 3);
-          const x = fc.x0 + (fc.x1 - fc.x0) * e + Math.sin(t * Math.PI) * fc.arc;
-          const y = fc.y0 + (fc.y1 - fc.y0) * e - Math.sin(t * Math.PI) * 34;
-          ctx.save();
-          ctx.fillStyle = '#ffd24c';
-          ctx.strokeStyle = '#6b4302';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(x, y, 6, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-          ctx.fillStyle = '#5b3800';
-          ctx.font = 'bold 7px sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('₫', x, y + 0.5);
-          ctx.restore();
-          if (t >= 1) this.flyingCoins.splice(i, 1);
-        }
-        this.globalRaf = requestAnimationFrame(tick);
-      };
-      this.globalRaf = requestAnimationFrame(tick);
-    },
-    confetti(count = 46) {
-      if (!this.globalCanvas) this.initGlobal();
-      if (!this.globalCanvas) return;
-      const w = this.globalCanvas._cssW || 390;
-      const colors = ['#ffcf4d', '#42e09c', '#ff6e40', '#fff6d9', '#5eead4', '#e04830'];
-      for (let i = 0; i < count; i++) {
-        this.globalParticles.push({
-          x: w * (0.2 + Math.random() * 0.6), y: 120 + Math.random() * 140,
-          vx: (Math.random() - 0.5) * 7.5, vy: -5.5 - Math.random() * 5, g: 0.22,
-          r: 3 + Math.random() * 4, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.25,
-          life: 1, decay: 0.014 + Math.random() * 0.01, c: colors[i % colors.length], shape: i % 2 ? 'rect' : 'dot',
-        });
-      }
-      this.startGlobalLoop();
-    },
-    burstGlobal(x, y, color = '#ffcf4d', count = 14) {
-      if (!this.globalCanvas) this.initGlobal();
-      if (!this.globalCanvas) return;
-      for (let i = 0; i < count; i++) {
-        const ang = (Math.PI * 2 * i) / count;
-        const spd = 2 + Math.random() * 4;
-        this.globalParticles.push({
-          x, y, vx: Math.cos(ang) * spd, vy: Math.sin(ang) * spd, g: 0.14,
-          r: 2.5 + Math.random() * 2.5, rot: 0, vr: 0,
-          life: 1, decay: 0.04, c: color, shape: 'dot',
-        });
-      }
-      this.startGlobalLoop();
-    },
-    flyCoinsFrom(el, count = 6) {
-      if (!this.globalCanvas) this.initGlobal();
-      const target = document.getElementById('res-dong');
-      if (!this.globalCanvas || !el || !el.getBoundingClientRect) return;
-      const r0 = el.getBoundingClientRect();
-      const r1 = target && target.getBoundingClientRect ? target.getBoundingClientRect() : { left: 260, top: 20, width: 30, height: 18 };
-      const x0 = r0.left + r0.width * 0.5;
-      const y0 = r0.top + r0.height * 0.5;
-      const x1 = r1.left + r1.width * 0.5 || 270;
-      const y1 = r1.top + r1.height * 0.5 || 22;
-      for (let i = 0; i < count; i++) {
-        this.flyingCoins.push({ x0, y0, x1, y1, arc: (Math.random() - 0.5) * 60, t0: Date.now() + i * 55, dur: 520 });
-      }
-      this.startGlobalLoop();
+    burstArena(fromEnemy, colors, count = 18) { const sk = getSakuga(); if (sk) sk.burstArena(fromEnemy, colors, count); },
+    confetti(count = 46) { const sk = getSakuga(); if (sk) sk.confetti(count); },
+    burstGlobal(x, y, color = '#ffcf4d', count = 14) { const sk = getSakuga(); if (sk) sk.burstGlobal(x, y, color, count); },
+    flyCoinsFrom(el, count = 6) { const sk = getSakuga(); if (sk) sk.flyCoinsFrom(el, count); },
+    speedlines(opts) { const sk = getSakuga(); if (sk) sk.speedlines(opts); },
+    hitstop(ms, kind, nx, ny) { const sk = getSakuga(); if (sk) sk.hitstop(ms, kind, nx, ny); },
+    animateEl(el, kf, opts) { const sk = getSakuga(); if (sk) sk.animateEl(el, kf, opts); },
+    startClash(r) { const sk = getSakuga(); if (sk) sk.startClash(r); },
+    setClashRatio(r) { const sk = getSakuga(); if (sk) sk.setClashRatio(r); },
+    resolveClash(win) { const sk = getSakuga(); if (sk) sk.resolveClash(win); },
+    stopClash() { const sk = getSakuga(); if (sk) sk.stopClash(); },
+    playKoSequence(gym, phrase, onDone) {
+      const sk = getSakuga();
+      if (sk) sk.playKoSequence(gym, phrase, onDone);
+      else if (onDone) onDone();
     },
   };
 
-  // ---------------- CINEMATIC CUT-INS ----------------
+  // ---------------- CINEMATIC ANIME CUT-INS ----------------
   let cutinTimer = null;
   function hideCutin() {
     if (cutinTimer) { clearTimeout(cutinTimer); cutinTimer = null; }
+    const sk = getSakuga();
+    if (sk && sk.cutinTimer) { clearTimeout(sk.cutinTimer); sk.cutinTimer = null; }
     const root = document.getElementById('cutin-root');
     if (root) { root.classList.add('hidden'); root.innerHTML = ''; }
   }
 
   function showVsCutin(gym, labelOverride = null) {
-    const root = document.getElementById('cutin-root');
-    if (!root) return;
     playSfx('taiko');
     haptic([20, 30, 40]);
-    root.innerHTML = `<div class="vs-curtain" id="cutin-skip">
-      <div class="vs-panel top">
-        <div class="vs-panel-txt" style="text-align:right">
-          <h3>${esc(gym.name)}</h3>
-          <p>${esc(labelOverride || `${gym.title} · ${gym.city}`)}</p>
-        </div>
-        <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
-      </div>
-      <div class="vs-emblem">VS</div>
-      <div class="vs-panel bottom">
-        <img src="assets/images/player_trainer.webp" alt="Tú" />
-        <div class="vs-panel-txt">
-          <h3>¡Tú!</h3>
-          <p>${esc(getRankName())}</p>
-        </div>
-      </div>
-    </div>`;
+    const sk = getSakuga();
+    if (sk) {
+      sk.showAnimeCutin({
+        kind: 'vs',
+        portrait: gym.portrait,
+        viText: 'CHIẾN!',
+        subText: labelOverride || `${gym.name} · ${gym.city}`,
+        accent: '#ffd24c',
+        dur: 680,
+      });
+      return;
+    }
+    const root = document.getElementById('cutin-root');
+    if (!root) return;
+    root.innerHTML = `<div class="slash-cutin"><h3>${esc(gym.name)}</h3></div>`;
     root.classList.remove('hidden');
-    const skip = document.getElementById('cutin-skip');
-    if (skip) skip.onclick = hideCutin;
-    if (cutinTimer) clearTimeout(cutinTimer);
     cutinTimer = setTimeout(hideCutin, 680);
   }
 
-  function showSlashCutin(kind, title, sub) {
+  function showSlashCutin(kind, title, sub, portraitOverride = null) {
+    playSfx(kind === 'dragon' ? 'gong' : kind === 'parry' ? 'combo' : 'taiko');
+    haptic([30, 20, 50]);
+    const sk = getSakuga();
+    const gym = battle && GYMS_MAP[battle.gymId];
+    const portrait = portraitOverride || (kind === 'dragon' || kind === 'parry' ? getEquippedHero().portrait : (gym ? gym.portrait : ''));
+    const accent = kind === 'parry' ? '#00f5d4' : kind === 'break' || kind === 'dragon' ? '#ffd24c' : kind === 'phase2' ? '#ff3b30' : '#ffbe33';
+    if (sk) {
+      sk.showAnimeCutin({ kind, portrait, viText: title, subText: sub, accent, dur: kind === 'parry' ? 620 : 840 });
+      return;
+    }
     const root = document.getElementById('cutin-root');
     if (!root) return;
-    playSfx(kind === 'dragon' ? 'gong' : 'taiko');
-    haptic([30, 20, 50]);
-    root.innerHTML = `<div class="slash-cutin ${kind}">
-      <div class="slash-cutin-title">${esc(title)}</div>
-      <div class="slash-cutin-sub">${esc(sub)}</div>
-    </div>`;
+    root.innerHTML = `<div class="slash-cutin ${kind}"><div class="slash-cutin-title">${esc(title)}</div><div class="slash-cutin-sub">${esc(sub)}</div></div>`;
     root.classList.remove('hidden');
     if (cutinTimer) clearTimeout(cutinTimer);
-    cutinTimer = setTimeout(hideCutin, 920);
+    cutinTimer = setTimeout(hideCutin, 860);
   }
 
   // ---------------- DAILY STREAK, QUESTS, ACHIEVEMENTS, MILESTONES ----------------
@@ -1060,29 +957,43 @@
 
     const starsStr = '★'.repeat(star);
     const stripBg = isBorrowed
-      ? 'background:linear-gradient(90deg, #5d7b8f, #496678)'
+      ? 'background:linear-gradient(90deg, #4b697c, #2f4b5e)'
       : unlocked
-        ? `background:linear-gradient(90deg, ${type.color}, ${type.color}dd)`
-        : 'background:#7e776a';
+        ? `background:linear-gradient(90deg, ${type.color}, ${type.color}cc)`
+        : 'background:linear-gradient(90deg, #625c50, #464138)';
 
     const showCopyBar = !inBattle && unlocked;
     const copyPct = mc.maxed ? 100 : Math.min(100, Math.round((copies / mc.copiesNeeded) * 100));
-    const styleAttr = dealIdx != null ? `style="--deal-i:${dealIdx}"` : '';
+    const styleVars = `--card-accent:${type.color};--card-bg:${type.bg};${dealIdx != null ? `--deal-i:${dealIdx};` : ''}`;
+    const mainToneId = card.tones && card.tones[0] ? card.tones[0] : 'ngang';
+    const mainTone = DATA.TONES[mainToneId];
+    const toneWaveSvg = mainTone
+      ? `<svg class="vc-tone-wave" viewBox="0 0 60 36" aria-hidden="true"><polyline points="${mainTone.points}" fill="none" stroke="${mainTone.color}" stroke-width="4.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+      : '';
 
-    return `<button type="button" class="v-card ${extraCls}" ${styleAttr} data-card-id="${esc(card.id)}" ${opts.disabled || isElim ? 'disabled' : ''}>
+    return `<button type="button" class="v-card tcg-card ${extraCls}" data-type="${esc(card.type)}" style="${styleVars}" data-card-id="${esc(card.id)}" ${opts.disabled || isElim ? 'disabled' : ''}>
       ${selectedIdx >= 0 ? `<span class="vc-order-badge">${selectedIdx + 1}</span>` : ''}
       ${mergeReady ? `<span class="merge-badge">⬆ FUSIONAR</span>` : ''}
       <div class="vc-strip" style="${stripBg}">
-        <span>${isFav ? '⭐' : type.icon} ${esc(type.name)}${isWeak ? '<span class="weak-dot">×1.25</span>' : ''}</span>
+        <span class="vc-strip-left"><span class="vc-gem">${isFav ? '⭐' : type.icon}</span><span class="vc-type-lbl">${esc(type.name)}</span>${isWeak ? '<span class="weak-dot">×1.3</span>' : ''}</span>
         <span class="vc-stars" title="${unlocked ? `Rango ${star}/5` : `Tier ${card.tier}`}">${isBorrowed ? 'Prestada' : unlocked ? `${starsStr}${inBattle ? ` Nv.${lvl}` : ''}` : `T${card.tier}`}</span>
       </div>
       <div class="vc-body">
-        <div class="vc-vi">${esc(card.vi)}</div>
-        <div class="vc-hint ${hideHint ? 'masked' : ''}">${esc(hintText)}</div>
-        ${showCopyBar ? `<div class="copy-bar-wrap">
-          <div class="copy-bar-track"><div class="copy-bar-fill" style="width:${copyPct}%"></div></div>
-          <div class="copy-bar-txt"><span>Nv.${lvl} · +${getCardCoinYield(card.id)}₫</span><span>${mc.maxed ? 'MAX ★' : `${copies}/${mc.copiesNeeded} cop.`}</span></div>
-        </div>` : ''}
+        <div class="vc-art-box">
+          <img class="vc-art-img" src="assets/images/cards/${esc(card.id)}.webp" alt="${esc(card.spoken)}" loading="lazy" />
+          <div class="vc-art-text">
+            <div class="vc-vi">${esc(card.vi)}</div>
+            ${toneWaveSvg}
+          </div>
+        </div>
+        <div class="vc-plate">
+          <div class="vc-hint ${hideHint ? 'masked' : ''}">${esc(hintText)}</div>
+          ${!hideHint && (unlocked || inBattle) && card.phonetic ? `<div class="vc-phon" title="${esc(card.phonetic)}">🗣 ${esc(inBattle ? card.phonetic.split('(')[0].trim() : card.phonetic)}</div>` : ''}
+          ${showCopyBar ? `<div class="copy-bar-wrap">
+            <div class="copy-bar-track"><div class="copy-bar-fill" style="width:${copyPct}%"></div></div>
+            <div class="copy-bar-txt"><span>Nv.${lvl} · +${getCardCoinYield(card.id)}₫</span><span>${mc.maxed ? 'MAX ★' : `${copies}/${mc.copiesNeeded}`}</span></div>
+          </div>` : ''}
+        </div>
         <div class="vc-bot">
           ${renderToneDots(card.tones)}
           ${isBorrowed ? `<span class="borrowed-tag">55% · ⚔${getCardPower(card.id, true)}</span>` : unlocked ? `<span class="vc-pwr-badge">⚔ ${getCardPower(card.id)}</span>` : `<span class="vc-pwr">🔒</span>`}
@@ -1118,6 +1029,8 @@
       battle.autoNextTimer = null;
     }
     clearBossSpeech();
+    stopClashHum();
+    FX.stopClash();
   }
 
   function getFeverMult() {
@@ -1154,7 +1067,7 @@
     }
     lastHud = { wisdom: w, dong: d, essence: e };
     const rEl = document.getElementById('hud-rank');
-    if (rEl) rEl.textContent = `${getRankName()} · ${state.badges.length}/6 Medallas`;
+    if (rEl) { const tName = getEquippedTitleName(); rEl.textContent = `${tName ? tName : getRankName()} · ${state.badges.length}/6`; }
     const sfxBtn = document.getElementById('btn-sfx-toggle');
     if (sfxBtn) {
       sfxBtn.textContent = state.sfxMuted ? '🔇' : '🔊';
@@ -1244,10 +1157,13 @@
 
     openModal(`
       <div class="modal-head">
-        <div>
-          <span class="vc-type" style="background:${type.bg};color:${type.color}">${type.icon} ${esc(type.name)} · Tier ${card.tier}</span>
-          <h2 class="modal-vi" style="margin-top:4px">${esc(card.vi)} ${unlocked ? `<span style="color:#d89617;font-size:18px">${'★'.repeat(star)}</span>` : ''}</h2>
-          <div style="font-size:12px;color:#6e5f4d;margin-top:2px">Pronunciación guía: <strong>${esc(card.phonetic)}</strong></div>
+        <div style="display:flex;align-items:center;gap:10px;min-width:0">
+          <img class="modal-card-art" src="assets/images/cards/${esc(card.id)}.webp" alt="${esc(card.spoken)}" />
+          <div style="min-width:0">
+            <span class="vc-type" style="background:${type.bg};color:${type.color}">${type.icon} ${esc(type.name)} · Tier ${card.tier}</span>
+            <h2 class="modal-vi" style="margin-top:3px">${esc(card.vi)} ${unlocked ? `<span style="color:#d89617;font-size:17px">${'★'.repeat(star)}</span>` : ''}</h2>
+            <div style="font-size:11.5px;color:#0a543d;margin-top:2px">🗣 <strong>${esc(card.phonetic)}</strong></div>
+          </div>
         </div>
         <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
       </div>
@@ -1347,8 +1263,89 @@
     }
   }
 
-  // ---------------- BATTLE ENGINE ----------------
-  // ---------------- BATTLE ENGINE (v5 Persistent Arena & Fast-Flow) ----------------
+  // ---------------- BATTLE ENGINE (v6.0 Duelo Sakuga: Aliento, Postura & Choque) ----------------
+  function getActiveWeakType(gym) {
+    if (battle && battle.phase2Active && gym.phase2WeakType) return gym.phase2WeakType;
+    return gym.weakType;
+  }
+
+  function animateSpriteHit(id, fromPlayer = false) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const dir = fromPlayer ? -1 : 1;
+    FX.animateEl(el, [
+      { transform: 'translate3d(0,0,0) scale(1)', filter: 'brightness(2.4) saturate(0.25)' },
+      { transform: `translate3d(${dir * 12}px,-4px,0) scale(0.92)`, filter: 'brightness(1.5)' },
+      { transform: `translate3d(${dir * -5}px,2px,0) scale(1.03)`, filter: 'brightness(1)' },
+      { transform: 'translate3d(0,0,0) scale(1)', filter: 'brightness(1)' },
+    ], { duration: 300, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  }
+
+  function animateSpriteLunge(id, isPlayer = true) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const dx = isPlayer ? 22 : -22;
+    const dy = isPlayer ? -14 : 14;
+    FX.animateEl(el, [
+      { transform: 'translate3d(0,0,0) scale(1)' },
+      { transform: `translate3d(${dx * -0.25}px,${dy * -0.25}px,0) scale(0.94)` },
+      { transform: `translate3d(${dx}px,${dy}px,0) scale(1.08)` },
+      { transform: 'translate3d(0,0,0) scale(1)' },
+    ], { duration: 280, easing: 'cubic-bezier(0.22, 1.35, 0.36, 1)' });
+  }
+
+  function logTurnEntry(entry) {
+    if (!battle || !entry || !entry.vi) return;
+    const exists = battle.turnLog.find((x) => x.vi === entry.vi);
+    if (exists) {
+      if (entry.missed) exists.missed = true;
+      return;
+    }
+    battle.turnLog.unshift({
+      vi: entry.vi,
+      es: entry.es || '',
+      audio: entry.audio || '',
+      tone: entry.tone || null,
+      missed: !!entry.missed,
+    });
+    if (battle.turnLog.length > 12) battle.turnLog.pop();
+  }
+
+  function computeToneSynergy(playedIds) {
+    const counts = {};
+    playedIds.forEach((cid) => {
+      const c = CARDS_MAP[cid];
+      if (!c || !Array.isArray(c.tones)) return;
+      c.tones.forEach((t) => { counts[t] = (counts[t] || 0) + 1; });
+    });
+    const inTurnCounts = {};
+    (battle ? battle.tonesUsedInExchange : []).forEach((t) => {
+      inTurnCounts[t] = (inTurnCounts[t] || 0) + 1;
+    });
+    let matchedTone = null;
+    for (const t of Object.keys(counts)) {
+      if (counts[t] >= 2 || (inTurnCounts[t] && inTurnCounts[t] >= 1)) {
+        matchedTone = t;
+        break;
+      }
+    }
+    return matchedTone;
+  }
+
+  function getHandSharedTone() {
+    if (!battle || !battle.hand) return null;
+    const map = {};
+    for (const cid of battle.hand) {
+      const c = CARDS_MAP[cid];
+      if (!c) continue;
+      for (const t of new Set(c.tones || [])) {
+        map[t] = (map[t] || 0) + 1;
+        if (map[t] >= 2) return t;
+      }
+    }
+    return null;
+  }
+
   function startBattle(gymId, mode = 'gym') {
     const isEndless = mode === 'endless';
     const gym = isEndless ? DATA.GYMS[0] : GYMS_MAP[gymId];
@@ -1358,12 +1355,14 @@
     battleMounted = false;
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const rates = computeRates();
-    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult);
+    const hb = getHeroBonuses();
+    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult);
+    const pMax = gym.postureMax || (gym.shield ? 5 : 3);
 
     battle = {
       mode: isEndless ? 'endless' : 'gym',
       wave: isEndless ? 1 : 0,
-      endlessBlessings: { fusionMult: 1, atbAdd: 0, goldMult: 1, odMult: 1 },
+      endlessBlessings: { fusionMult: 1, atbAdd: 0, goldMult: 1, odMult: 1, extraEnergy: 0, clashAddSec: 0 },
       choosingBlessing: false,
       blessingChoices: [],
       gymId: gym.id,
@@ -1371,6 +1370,22 @@
       enemyMaxHp: isEndless ? Math.round(gym.hp * 0.92) : gym.hp,
       playerHp: playerMaxHp,
       playerMaxHp,
+      phase: 'player', // 'player' | 'clash' | 'ko_seq'
+      energy: 3,
+      maxEnergy: 5,
+      turnEnergyStart: 3,
+      nextBonusEnergy: 0,
+      posture: pMax,
+      maxPosture: pMax,
+      breakStunned: false,
+      mistCleared: false,
+      guardActive: false,
+      oneMoreUsed: false,
+      tonesUsedInExchange: [],
+      lastWinningPhrase: '',
+      turnLog: [],
+      parriesInBattle: 0,
+      breaksInBattle: 0,
       focus: 3,
       maxFocus: 5,
       streak: 0,
@@ -1381,7 +1396,9 @@
       slots: [],
       eliminatedIds: [],
       hintRevealed: false,
-      challenge: null,
+      mission: null,
+      clash: null,
+      clashFeedback: null,
       feedback: null,
       awaitingNext: false,
       comboRibbon: null,
@@ -1421,8 +1438,10 @@
       tauntShownForTurn: false,
       drops: [],
       earnedStars: 0,
+      duelRank: 'B',
       chestOpened: false,
       firstTimeWin: false,
+      busyAction: false,
     };
 
     if (isEndless) {
@@ -1433,7 +1452,7 @@
     currentTab = 'battle';
     showVsCutin(gym, isEndless ? 'Torneo del Dragón · Oleada 1' : `${gym.title} · ${gym.city}`);
     playNeuralAudio(gym.introAudio, 1.0, null, '');
-    rollChallenge(true);
+    dealTacticalTurn(true);
     render();
     startBattleTicker();
     const introTimer = setTimeout(() => {
@@ -1451,6 +1470,8 @@
   function advanceEndlessWave() {
     if (!battle || battle.mode !== 'endless') return;
     clearBossSpeech();
+    stopClashHum();
+    FX.stopClash();
     battle.wave += 1;
     state.stats.endlessWaves = (state.stats.endlessWaves || 0) + 1;
     if (battle.wave - 1 > (state.endless.bestWave || 0)) state.endless.bestWave = battle.wave - 1;
@@ -1458,19 +1479,29 @@
     const gymPool = DATA.GYMS;
     const nextGym = gymPool[(battle.wave - 1) % gymPool.length];
     const scale = 1 + (battle.wave - 1) * 0.14;
+    const pMax = (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0);
     battle.gymId = nextGym.id;
     battle.enemyMaxHp = Math.round(nextGym.hp * 0.72 * scale);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
+    battle.posture = pMax;
+    battle.maxPosture = pMax;
+    battle.breakStunned = false;
+    battle.mistCleared = false;
     battle.phase2Active = false;
     battle.bossCharge = 0;
     battle.enemyAtb = 0;
+    battle.phase = 'player';
+    battle.clash = null;
+    battle.clashFeedback = null;
+    battle.busyAction = false;
     const heal = Math.round(battle.playerMaxHp * 0.25);
     battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
     battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
+    battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), 3 + (battle.endlessBlessings.extraEnergy || 0));
     battle.choosingBlessing = false;
     FX.attachArena(document.getElementById('arena-fx-canvas'), nextGym.theme || 'hanoi');
-    const arenaBox = document.querySelector('.arena-box');
+    const arenaBox = document.getElementById('arena-box');
     if (arenaBox) {
       arenaBox.className = `arena-box arena-theme-${nextGym.theme || 'hanoi'}`;
       const bg = arenaBox.querySelector('.arena-bg');
@@ -1482,7 +1513,7 @@
     playNeuralAudio(nextGym.introAudio, 1.0, null, '');
     toast(`🌊 ¡Oleada ${battle.wave}! (+${heal} HP)`);
     battle.turn += 1;
-    rollChallenge(true);
+    dealTacticalTurn(true);
     persist();
     patchBattleUI();
     const introTimer = setTimeout(() => {
@@ -1513,7 +1544,7 @@
 
   function getSpeechMode(gym) {
     if (state.difficulty === 'maestro') return 'none';
-    if (gym && gym.hideHints && battle && !battle.hintRevealed) return 'none';
+    if (gym && gym.hideHints && battle && !battle.hintRevealed && !battle.mistCleared) return 'none';
     return 'bilingual';
   }
 
@@ -1616,68 +1647,719 @@
       if (!battle || battle.finished || battle.choosingBlessing) return;
       clearComboRibbon();
       battle.awaitingNext = false;
-      battle.turn += 1;
-      rollChallenge(false);
-      patchBattleUI();
+      battle.clashFeedback = null;
+      if (battle.phase === 'clash') {
+        startNewPlayerAssault();
+      } else {
+        patchBattleUI();
+      }
     }, delayMs);
   }
 
-  function unleashDragonOverdrive() {
-    if (!battle || battle.finished || !battle.overdriveReady) return;
-    battle.overdriveReady = false;
-    battle.overdrive = 0;
-    battle.dragonTurns = 3;
-    pauseAtbBrief(3000);
-    state.stats.dragonUnleashed = (state.stats.dragonUnleashed || 0) + 1;
-    persist();
-    showSlashCutin('dragon', '🐉 ¡ALIENTO DEL DRAGÓN!', '3 turnos · ×1.8 daño y ×2 ₫ · Rival frenado 3 s');
-    FX.burstArena(true, ['#ffdf6b', '#42e09c', '#fff6d9'], 28);
-    FX.confetti(26);
+  function buildTacticalHand(gym, mission) {
+    const ownedIds = Object.keys(state.cards);
+    const activeWeak = getActiveWeakType(gym);
+    const handSet = new Set();
+
+    // 1. Guarantee mission cards
+    if (mission && mission.kind === 'recipe' && mission.recipe) {
+      mission.recipe.cards.forEach((id) => { if (CARDS_MAP[id]) handSet.add(id); });
+    } else if (mission && mission.kind === 'word' && mission.card) {
+      handSet.add(mission.card.id);
+    }
+
+    // 2. Prioritize favorite companion card
+    if (state.favCardId && CARDS_MAP[state.favCardId] && handSet.size < 6) {
+      handSet.add(state.favCardId);
+    }
+
+    const basePool = [...new Set([...gym.allowedCards, ...ownedIds].filter((id) => CARDS_MAP[id]))];
+    const shuffle = (arr) => {
+      const a = [...arr];
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    };
+
+    // 3. Guarantee at least one weakType card
+    const weakPool = shuffle(basePool.filter((id) => CARDS_MAP[id].type === activeWeak && !handSet.has(id)));
+    if (weakPool.length && !Array.from(handSet).some((id) => CARDS_MAP[id].type === activeWeak) && handSet.size < 6) {
+      handSet.add(weakPool[0]);
+    }
+
+    // 4. Guarantee at least one tone pair for Resonancia Tonal
+    if (handSet.size < 6) {
+      const existingTones = new Set();
+      handSet.forEach((id) => (CARDS_MAP[id].tones || []).forEach((t) => existingTones.add(t)));
+      const pairCandidate = shuffle(basePool.filter((id) => !handSet.has(id) && (CARDS_MAP[id].tones || []).some((t) => existingTones.has(t))));
+      if (pairCandidate.length) handSet.add(pairCandidate[0]);
+    }
+
+    // 5. Fill remaining slots up to 6 (tactical 3x2 grid)
+    for (const id of shuffle(basePool)) {
+      if (handSet.size >= 6) break;
+      handSet.add(id);
+    }
+    for (const c of DATA.CARDS) {
+      if (handSet.size >= 6) break;
+      handSet.add(c.id);
+    }
+
+    return shuffle(Array.from(handSet)).slice(0, 6);
+  }
+
+  function dealTacticalTurn(isFirstTurn = false) {
+    if (!battle) return;
+    const gym = GYMS_MAP[battle.gymId];
+    const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
+
+    battle.phase = 'player';
+    battle.slots = [];
+    battle.eliminatedIds = [];
+    battle.hintRevealed = false;
+    battle.lanternTargetId = null;
+    battle.oneMoreUsed = false;
+    battle.tonesUsedInExchange = [];
+    battle.clash = null;
+    battle.clashFeedback = null;
+    battle.tauntShownForTurn = false;
+    battle.dealKey += 1;
+    battle.busyAction = false;
+    battle.enemyAtb = 0;
+
+    const heroStartE = isFirstTurn ? (getHeroBonuses().startBonusEnergy || 0) : 0;
+    const bonus = (battle.nextBonusEnergy || 0) + heroStartE + (battle.mode === 'endless' ? (battle.endlessBlessings.extraEnergy || 0) : 0);
+    battle.nextBonusEnergy = 0;
+    battle.turnEnergyStart = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), 3 + bonus);
+    battle.energy = battle.turnEnergyStart;
+    lastAtbTickStep = -1;
+    pauseAtbBrief(isFirstTurn ? 4400 : 2000);
+
+    const pickRecipe = gymRecipes.length > 0 && (isFirstTurn ? (gym.order >= 2) : Math.random() < 0.72);
+    if (pickRecipe) {
+      const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
+      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
+      battle.mission = { kind: 'recipe', recipe, audioOnly };
+      if (audioOnly) {
+        setTimeout(() => {
+          if (battle && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.recipe === recipe) {
+            playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
+          }
+        }, 220);
+      }
+    } else {
+      const cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
+      const card = cands[Math.floor(Math.random() * cands.length)] || DATA.CARDS[0];
+      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.6;
+      battle.mission = { kind: 'word', card, audioOnly };
+      if (audioOnly) {
+        setTimeout(() => {
+          if (battle && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.card === card) {
+            playNeuralAudio(card.audio, 1.0, null, card.vi);
+          }
+        }, 220);
+      }
+    }
+
+    battle.hand = buildTacticalHand(gym, battle.mission);
+  }
+
+  function startNewPlayerAssault() {
+    if (!battle || battle.finished) return;
+    stopClashHum();
+    FX.stopClash();
+    clearComboRibbon();
+    battle.turn += 1;
+    battle.guardActive = false;
+    battle.awaitingNext = false;
+    battle.clashFeedback = null;
+    dealTacticalTurn(false);
     patchBattleUI();
   }
 
-  function triggerEnemyTimedAttack() {
-    if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing) return;
+  function redrawTacticalHand() {
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    const free = battle.dragonTurns > 0;
+    if (!free && battle.energy < 1) {
+      toast('No te queda Aliento (⚡). Pulsa Fin →');
+      return;
+    }
+    if (!free) battle.energy -= 1;
     const gym = GYMS_MAP[battle.gymId];
-    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
-    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
-    const phaseMult = battle.phase2Active ? 1.25 : 1.0;
-    battle.enemyAtb = 0;
-    battle.tauntShownForTurn = false;
-    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-    battle.bossCharge = Math.min(3, battle.bossCharge + 1);
-    const isSpecial = battle.bossCharge >= 3;
-    if (isSpecial) battle.bossCharge = 0;
-    const dmg = Math.max(6, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isSpecial ? 1.3 : 0.78)));
+    battle.slots = [];
+    battle.eliminatedIds = [];
+    battle.dealKey += 1;
+    battle.hand = buildTacticalHand(gym, battle.mission);
+    playSfx('cardFlip');
+    haptic(12);
+    toast(free ? '🐉 Mano renovada gratis.' : '🔄 Nuevas 6 cartas repartidas (-1⚡).');
+    patchBattleUI();
+  }
 
-    battle.enemyLunge = true;
-    showBossSpeech(
-      isSpecial
-        ? [{ vi: 'Đòn', es: '¡golpe' }, { vi: 'đặc biệt!', es: 'especial!' }]
-        : [{ vi: 'Chậm quá!', es: '¡muy lento!' }, { vi: 'Lượt tôi!', es: '¡mi turno!' }],
-      { stepMs: 210, holdMs: 1700 }
-    );
-    playSfx('error');
-    haptic([35, 30]);
+  function useGuardStance() {
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    if (battle.guardActive) { toast('🛡 Tu Guardia de Loto ya está activa.'); return; }
+    if (battle.energy < 1) { toast('Necesitas 1 ⚡ para levantar Guardia.'); return; }
+    battle.energy -= 1;
+    battle.guardActive = true;
+    playSfx('shield');
+    haptic(18);
+    FX.burstArena(false, ['#38e6b4', '#fffde6'], 14);
+    toast('🛡 Guardia activa: -60 % daño y +1.0 s para Parry.');
+    patchBattleUI();
+  }
+
+  function unleashDragonOverdrive() {
+    if (!battle || battle.finished || !battle.overdriveReady || battle.phase === 'clash' || battle.phase === 'ko_seq') return;
+    const gym = GYMS_MAP[battle.gymId];
+    battle.overdriveReady = false;
+    battle.overdrive = 0;
+    battle.dragonTurns = 2;
+    battle.busyAction = true;
+    state.stats.dragonUnleashed = (state.stats.dragonUnleashed || 0) + 1;
+    persist();
+
+    // Pick strongest discovered recipe (or fallback starter recipe)
+    const discovered = state.discoveredRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean).sort((a, b) => b.cards.length - a.cards.length || b.powerMult - a.powerMult);
+    const sig = discovered[0] || RECIPES_MAP.xin_chao_ban || DATA.RECIPES[0];
+    battle.lastWinningPhrase = sig.vi;
+
+    showSlashCutin('dragon', sig.vi.toUpperCase(), '🐉 ALIENTO DEL DRAGÓN · ×1.5 daño y ×2 ₫ (2T)', getEquippedHero().portrait);
+    playNeuralAudio(sig.audio, 1.0, null, sig.vi);
+    animateSpriteLunge('player-sprite', true);
+    const tones = sig.cards.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
+    const dmg = Math.round((58 + gym.order * 18) * (battle.breakStunned ? 1.5 : 1.0));
+
+    FX.launchToneAttack(tones, true, {
+      cascade: true,
+      foil: true,
+      onStep: (t) => playToneAttackSfx(t),
+      onImpact: () => {
+        if (!battle || battle.finished) return;
+        battle.busyAction = false;
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.posture = Math.max(0, battle.posture - 3);
+        animateSpriteHit('enemy-sprite', false);
+        FX.burstArena(true, ['#ffd24c', '#38e6b4', '#fff6d9'], 26);
+        FX.confetti(28);
+        triggerFx(`-${dmg}!`, 'fusion', 'fusion', '🐉 ¡DRAGÓN!', 'fusion', '+2T AURA');
+        rewardHitCoins(sig.cards, 1.5);
+        logTurnEntry({ vi: sig.vi, es: sig.spoken, audio: sig.audio, tone: tones[0], missed: false });
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+          triggerPostureBreak(gym);
+        }
+        if (!checkVictory(gym)) {
+          patchBattleUI();
+        }
+      },
+    });
+    patchBattleUI();
+  }
+
+  function triggerPostureBreak(gym) {
+    if (!battle || battle.breakStunned) return;
+    battle.breakStunned = true;
+    battle.mistCleared = true;
+    battle.posture = 0;
+    battle.breaksInBattle += 1;
+    state.stats.postureBreaks = (state.stats.postureBreaks || 0) + 1;
+    battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 2);
+    playBreakGlass();
+    haptic([35, 25, 60]);
+    FX.hitstop(120, 'break', 0.8, 0.32);
+    FX.speedlines({ cx: 0.78, cy: 0.28, color: '#fff3c4', accent: '#ffcf4d', count: 42, dur: 450 });
+    showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+    showBossSpeech([{ vi: 'Không thể', es: '¡no puede' }, { vi: 'nào…!', es: 'ser!' }], { stepMs: 220, holdMs: 1700 });
+    toast('💥 ¡QUIEBRE! Rival aturdido 1 turno · ×2 daño · +2⚡');
+    persist();
+  }
+
+  function triggerFx(popText, popKind, vfxType = null, effText = null, effKind = '', coinBurstText = null) {
+    if (!battle) return;
+    battle.fxSeq += 1;
+    const seq = battle.fxSeq;
+    battle.popText = popText;
+    battle.popKind = popKind;
+    battle.vfxType = vfxType;
+    battle.effText = effText;
+    battle.effKind = effKind;
+    battle.coinBurstText = coinBurstText;
+    setTimeout(() => {
+      if (battle && battle.fxSeq === seq) {
+        battle.popText = null;
+        battle.vfxType = null;
+        battle.effText = null;
+        battle.coinBurstText = null;
+        document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner, .coin-burst').forEach((el) => el.remove());
+      }
+    }, 900);
+  }
+
+  function submitBattleAttack() {
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction || battle.comboRibbon) return;
+    if (battle.energy <= 0) {
+      endPlayerAssault();
+      return;
+    }
+    if (battle.slots.length === 0) {
+      const btn = document.getElementById('btn-attack');
+      if (btn) FX.animateEl(btn, [{ transform: 'translateX(-5px)' }, { transform: 'translateX(5px)' }, { transform: 'translateX(0)' }], { duration: 180 });
+      haptic(18);
+      toast('Elige 1 carta o arma una frase primero.');
+      return;
+    }
+
+    const gym = GYMS_MAP[battle.gymId];
+    const rates = computeRates();
+    const playedIds = [...battle.slots];
+    const activeWeak = getActiveWeakType(gym);
+    const hasWeak = playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === activeWeak);
+    const favType = state.favCardId && CARDS_MAP[state.favCardId] ? CARDS_MAP[state.favCardId].type : null;
+    const favMult = favType && playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === favType) ? 1.15 : 1.0;
+    const dragonMult = battle.dragonTurns > 0 ? 1.5 : 1.0;
+    const chiliMult = battle.chiliActive ? 2.0 : 1.0;
+    const breakMult = battle.breakStunned ? 2.0 : 1.0;
+    const amuletMult = 1 + (state.relics.dragonAmulet || 0) * 0.2;
+    const endFusMult = battle.mode === 'endless' ? (battle.endlessBlessings.fusionMult || 1) : 1;
+    const resonanceTone = computeToneSynergy(playedIds);
+    const hbAtk = getHeroBonuses();
+    const resonanceMult = resonanceTone ? (1.25 * hbAtk.resonanceMult) : 1.0;
+
+    // 1. Multi-card play (2-4 cards) -> Free Fusion OR Mission Fusion!
+    if (playedIds.length >= 2) {
+      const exact = findExactRecipe(playedIds);
+      battle.energy = Math.max(0, battle.energy - 1);
+      battle.slots = [];
+
+      if (!exact) {
+        // Gentle fizzle (no harsh quiz death spiral!)
+        battle.mistakesInBattle += 1;
+        state.stats.mistakes += 1;
+        battle.playerHp = Math.max(1, battle.playerHp - 5);
+        playSfx('error');
+        haptic([25, 25]);
+        animateSpriteHit('player-sprite', true);
+        triggerFx('Fallo -5', 'enemy', null, 'SIN RECETA', '');
+        toast('⚠️ Esas cartas no forman una frase válida. Prueba otro orden.');
+        if (battle.energy <= 0) {
+          setTimeout(() => endPlayerAssault(), 520);
+        } else {
+          patchBattleUI();
+        }
+        return;
+      }
+
+      let isNewPhrase = false;
+      if (!state.discoveredRecipes.includes(exact.id)) {
+        state.discoveredRecipes.push(exact.id);
+        state.wisdom += 35;
+        isNewPhrase = true;
+        toast(`¡Nueva frase descubierta: ${exact.vi}! (+35 ✦)`);
+      }
+
+      const isMissionHit = battle.mission && battle.mission.kind === 'recipe' && battle.mission.recipe && battle.mission.recipe.id === exact.id;
+      const missionMult = isMissionHit ? 1.75 : 1.3;
+      let baseSum = 0;
+      let hasFoil = false;
+      playedIds.forEach((id) => {
+        baseSum += getCardPower(id, true);
+        if ((state.cardStars[id] || 1) >= 2) hasFoil = true;
+      });
+      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
+      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0);
+      const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
+
+      battle.busyAction = true;
+      battle.lastWinningPhrase = exact.vi;
+      playedIds.forEach((id) => (CARDS_MAP[id].tones || []).forEach((t) => battle.tonesUsedInExchange.push(t)));
+      if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
+      animateSpriteLunge('player-sprite', true);
+      playNeuralAudio(exact.audio, 1.0, null, exact.vi);
+      if (isMissionHit) {
+        showSlashCutin('mission', exact.vi.toUpperCase(), `¡CRÍTICO DE FRASE ×${missionMult}!`);
+      }
+      haptic(isMissionHit ? [25, 20, 45] : 22);
+      pauseAtbBrief(2200);
+      patchBattleUI();
+
+      FX.launchToneAttack(tones, true, {
+        cascade: true,
+        foil: hasFoil || isMissionHit,
+        onStep: (t) => playToneAttackSfx(t),
+        onImpact: () => {
+          if (!battle || battle.finished) return;
+          battle.busyAction = false;
+          battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+          battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+          battle.posture = Math.max(0, battle.posture - postureDmg);
+          battle.bossCharge = Math.max(0, battle.bossCharge - 1);
+          battle.streak += 1;
+          battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
+          if (battle.mode === 'endless' && battle.streak > (state.endless.bestCombo || 0)) state.endless.bestCombo = battle.streak;
+          if (battle.streak >= 4) recordQuestProgress('streak4', 1);
+          recordQuestProgress('fusion', 1);
+          state.stats.correctHits += 1;
+          battle.chiliActive = false;
+
+          let oneMoreMsg = '';
+          if ((isMissionHit || hasWeak) && !battle.oneMoreUsed) {
+            battle.oneMoreUsed = true;
+            battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
+            oneMoreMsg = ' · ⚡¡1 MORE!';
+            FX.speedlines({ cx: 0.78, cy: 0.28, color: '#fff8d6', accent: '#ffd24c', count: 32, dur: 320 });
+          }
+
+          animateSpriteHit('enemy-sprite', false);
+          FX.burstArena(true, resonanceTone ? ['#ff4da0', '#ffd24c', '#38e6b4'] : ['#ffd24c', '#38e6b4', '#fff6d9'], 24);
+          const hitCoins = rewardHitCoins(playedIds, isMissionHit ? 1.45 : 1.15);
+          chargeOverdrive(isMissionHit ? 38 : 28);
+          const banner = isMissionHit ? '¡CRÍTICO FRASE!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
+          triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${oneMoreMsg}`, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+          showBossSpeech([{ vi: 'Câu hay!', es: '¡buena frase!' }], { stepMs: 200, holdMs: 1200 });
+          logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
+
+          if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+            triggerPostureBreak(gym);
+          }
+
+          if (checkVictory(gym)) return;
+          if (isNewPhrase) toast(`📘 Guardada: ${exact.vi}`);
+          if (battle.energy <= 0) {
+            setTimeout(() => endPlayerAssault(), 640);
+          } else {
+            patchBattleUI();
+          }
+        },
+      });
+      return;
+    }
+
+    // 2. Single card play -> Tactical Strike (ALWAYS valid, never punished!)
+    const cid = playedIds[0];
+    const card = CARDS_MAP[cid];
+    if (!card) return;
+    battle.energy = Math.max(0, battle.energy - 1);
+    battle.slots = [];
+
+    const isMissionHit = battle.mission && battle.mission.kind === 'word' && battle.mission.card && battle.mission.card.id === cid;
+    const isShielded = gym.shield && !battle.breakStunned && battle.posture > 0 && !hasWeak && !battle.chiliActive;
+    const pwr = getCardPower(cid, true);
+    const dmg = Math.max(8, Math.round(
+      (pwr + rates.atkBonus * 0.55)
+      * (isMissionHit ? 1.6 : 1.0)
+      * (hasWeak ? 1.3 : 1.0)
+      * resonanceMult
+      * favMult
+      * breakMult
+      * dragonMult
+      * chiliMult
+      * hbAtk.atkMult
+      * (isShielded ? 0.38 : 1.0)
+    ));
+    const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1);
+    const hasFoil = (state.cardStars[cid] || 1) >= 2;
+
+    battle.busyAction = true;
+    battle.lastWinningPhrase = card.vi;
+    (card.tones || []).forEach((t) => battle.tonesUsedInExchange.push(t));
+    if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
+    animateSpriteLunge('player-sprite', true);
+    playNeuralAudio(card.audio, 1.0, null, card.vi);
+    haptic(isMissionHit || hasWeak ? [18, 16, 30] : 14);
+    pauseAtbBrief(1700);
     patchBattleUI();
 
-    FX.launchProjectile(false, isSpecial ? '#ff2a1a' : '#ff7b45', () => {
-      if (!battle || battle.finished) return;
-      battle.playerHp = Math.max(0, battle.playerHp - dmg);
-      battle.streak = 0;
-      battle.mistakesInBattle += 1;
-      battle.playerHit = true;
-      battle.arenaShake = true;
-      FX.burstArena(false, ['#ff5c42', '#ffb199', '#8f140d'], isSpecial ? 26 : 16);
-      triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ESPECIAL RIVAL!' : '¡ATAQUE POR TIEMPO!', '');
+    FX.launchToneAttack(card.tones || ['ngang'], true, {
+      foil: hasFoil,
+      cascade: (card.tones || []).length > 1,
+      onStep: (t) => playToneAttackSfx(t),
+      onImpact: () => {
+        if (!battle || battle.finished) return;
+        battle.busyAction = false;
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.posture = Math.max(0, battle.posture - postureDmg);
+        battle.streak += 1;
+        battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
+        if (battle.streak >= 4) recordQuestProgress('streak4', 1);
+        state.stats.correctHits += 1;
+        battle.chiliActive = false;
 
-      if (battle.playerHp <= 0) {
-        handleDefeat(gym);
-      } else {
-        pauseAtbBrief(1500);
+        let oneMoreMsg = '';
+        if ((isMissionHit || hasWeak) && !battle.oneMoreUsed) {
+          battle.oneMoreUsed = true;
+          battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
+          oneMoreMsg = ' · ⚡¡1 MORE!';
+          FX.speedlines({ cx: 0.78, cy: 0.28, color: '#a8fff0', accent: '#00f5d4', count: 28, dur: 280 });
+        }
+
+        animateSpriteHit('enemy-sprite', false);
+        const mainTone = (card.tones && card.tones[0]) || 'ngang';
+        const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
+        FX.burstArena(true, [toneColor, '#fff6d9'], isShielded ? 10 : 18);
+        const hitCoins = rewardHitCoins([cid], isMissionHit ? 1.35 : 1.0);
+        chargeOverdrive(isMissionHit ? 26 : 18);
+        const banner = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : null;
+        triggerFx(isShielded ? `🛡 -${dmg}` : `-${dmg}`, isShielded ? 'shield' : '', 'slash', banner ? `${banner}${oneMoreMsg}` : (oneMoreMsg ? oneMoreMsg.slice(3) : null), isMissionHit || resonanceTone ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+        logTurnEntry({ vi: card.vi, es: card.spoken, audio: card.audio, tone: mainTone, missed: false });
+
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+          triggerPostureBreak(gym);
+        }
+
+        if (checkVictory(gym)) return;
+        if (battle.energy <= 0) {
+          setTimeout(() => endPlayerAssault(), 560);
+        } else {
+          patchBattleUI();
+        }
+      },
+    });
+  }
+
+  function endPlayerAssault() {
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    const gym = GYMS_MAP[battle.gymId];
+    if (battle.enemyHp <= 0) {
+      checkVictory(gym);
+      return;
+    }
+    if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
+
+    // If boss is frozen by Ice item -> skip clash!
+    if (Date.now() < (battle.freezeUntil || 0)) {
+      toast('❄ ¡Rival congelado! Recuperas tu turno.');
+      startNewPlayerAssault();
+      return;
+    }
+
+    // If boss posture is broken -> boss loses turn recovering!
+    if (battle.breakStunned) {
+      battle.breakStunned = false;
+      battle.mistCleared = false;
+      battle.posture = battle.maxPosture;
+      toast('💫 El profesor se recupera del Quiebre. ¡Ataca de nuevo!');
+      showBossSpeech([{ vi: 'Tôi ổn', es: 'estoy bien' }, { vi: 'rồi…!', es: 'ya…!' }], { stepMs: 220, holdMs: 1300 });
+      startNewPlayerAssault();
+      return;
+    }
+
+    startEnemyClash();
+  }
+
+  function buildClashStep(gym, forceSpecialStep = 0) {
+    const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order) : gym.order));
+    const useTrap = gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < 0.55);
+
+    if (useTrap) {
+      const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
+      const answerIdx = Math.floor(Math.random() * trap.options.length);
+      const answer = trap.options[answerIdx];
+      return {
+        kind: 'trap',
+        prompt: trap.prompt,
+        audio: answer.audio,
+        fallbackVi: answer.vi,
+        answerIdx,
+        answer,
+        options: trap.options.map((o) => ({
+          label: o.vi,
+          sub: `${DATA.TONES[o.tone].mark} ${DATA.TONES[o.tone].name}`,
+          tone: o.tone,
+          audio: o.audio,
+          es: o.literal,
+        })),
+      };
+    }
+
+    // Ear duel clash using existing CARDS audio
+    const pool = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
+    const picks = shuffled.slice(0, Math.min(3, shuffled.length));
+    const answerIdx = Math.floor(Math.random() * picks.length);
+    const answer = picks[answerIdx];
+    const hideEs = state.difficulty === 'maestro';
+    return {
+      kind: 'ear',
+      prompt: hideEs ? '¡Escucha y elige la palabra vietnamita!' : '¡Choque de Oído! ¿Qué dijo el profesor?',
+      audio: answer.audio,
+      fallbackVi: answer.vi,
+      answerIdx,
+      answer,
+      options: picks.map((c) => ({
+        label: hideEs ? c.vi : c.spoken,
+        sub: hideEs ? (DATA.TONES[c.tones[0]]?.name || '') : `${DATA.TONES[c.tones[0]]?.mark || ''} ${DATA.TONES[c.tones[0]]?.name || ''}`,
+        tone: c.tones[0] || 'ngang',
+        audio: c.audio,
+        es: c.spoken,
+        vi: c.vi,
+      })),
+    };
+  }
+
+  function startEnemyClash() {
+    if (!battle || battle.finished) return;
+    const gym = GYMS_MAP[battle.gymId];
+    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+    battle.phase = 'clash';
+    battle.slots = [];
+    battle.clashFeedback = null;
+    battle.bossCharge = Math.min(3, battle.bossCharge + 1);
+    const isSpecial = battle.bossCharge >= 3 && gym.order >= 3;
+    const totalSteps = isSpecial ? 2 : 1;
+    if (isSpecial) battle.bossCharge = 0;
+
+    const baseSec = (gym.clashSec || 3.6) + (getHeroBonuses().clashAddSec || 0) + (battle.mode === 'endless' ? (battle.endlessBlessings.clashAddSec || 0) : 0);
+    const diffAdd = state.difficulty === 'aprendiz' ? 0.85 : state.difficulty === 'maestro' ? -0.55 : 0;
+    const guardAdd = battle.guardActive ? 1.0 : 0;
+    const durMs = Math.max(2400, Math.round((baseSec + diffAdd + guardAdd) * 1000));
+    const stepData = buildClashStep(gym, isSpecial ? 1 : 0);
+
+    battle.clash = {
+      ...stepData,
+      isSpecial,
+      step: 1,
+      totalSteps,
+      durMs,
+      startedAt: Date.now() + 360,
+      pausedUntil: 0,
+      replayUsed: false,
+      resolved: false,
+    };
+
+    showBossSpeech(
+      isSpecial
+        ? [{ vi: 'Tuyệt chiêu!', es: '¡técnica' }, { vi: 'Đỡ đi!', es: 'especial!' }]
+        : [{ vi: 'Đến lượt', es: '¡ahora me' }, { vi: 'tôi!', es: 'toca!' }],
+      { stepMs: 200, holdMs: 1450 }
+    );
+    animateSpriteLunge('enemy-sprite', false);
+    FX.startClash(0.52);
+    startClashHum();
+    playNeuralAudio(stepData.audio, 1.0, null, stepData.fallbackVi);
+    patchBattleUI();
+  }
+
+  function resolveClashChoice(idx) {
+    if (!battle || battle.finished || battle.phase !== 'clash' || !battle.clash || battle.clash.resolved) return;
+    const gym = GYMS_MAP[battle.gymId];
+    const cl = battle.clash;
+    cl.resolved = true;
+    stopClashHum();
+
+    const now = Date.now();
+    const elapsed = Math.max(0, now - cl.startedAt);
+    const isCorrect = idx === cl.answerIdx;
+    const isParry = isCorrect && elapsed <= cl.durMs * 0.48;
+    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
+    const phaseMult = battle.phase2Active ? 1.2 : 1.0;
+    const rawEnemyDmg = Math.max(7, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (cl.isSpecial ? 1.25 : 0.92)));
+
+    if (isCorrect) {
+      // Multi-step special clash check
+      if (cl.step < cl.totalSteps) {
+        playParryClang();
+        FX.setClashRatio(0.76);
+        const nextStep = buildClashStep(gym, 2);
+        battle.clash = {
+          ...nextStep,
+          isSpecial: true,
+          step: cl.step + 1,
+          totalSteps: cl.totalSteps,
+          durMs: cl.durMs,
+          startedAt: Date.now() + 340,
+          pausedUntil: 0,
+          replayUsed: false,
+          resolved: false,
+        };
+        toast('⚡ ¡1.º golpe desviado! ¡Resiste el 2.º!');
+        startClashHum();
+        playNeuralAudio(nextStep.audio, 1.0, null, nextStep.fallbackVi);
+        patchBattleUI();
+        return;
       }
+
+      FX.resolveClash(true);
+      state.stats.clashesWon = (state.stats.clashesWon || 0) + 1;
+      recordQuestProgress('trap', 1);
+
+      if (isParry) {
+        battle.parriesInBattle += 1;
+        state.stats.parryCount = (state.stats.parryCount || 0) + 1;
+        battle.nextBonusEnergy = 1;
+        const reflectDmg = Math.max(12, Math.round(gym.enemyAtk * 1.15));
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - reflectDmg);
+        battle.posture = Math.max(0, battle.posture - (2 + (getHeroBonuses().parryPostureBonus || 0)));
+        chargeOverdrive(35);
+        playParryClang();
+        haptic([20, 15, 45]);
+        showSlashCutin('parry', 'PHẢN ĐÒN!', '¡PARRY PERFECTO! 0 daño · +1⚡ · Postura rota', getEquippedHero().portrait);
+        animateSpriteHit('enemy-sprite', false);
+        FX.burstArena(true, ['#00f5d4', '#fff', '#ffd24c'], 26);
+        triggerFx(`-${reflectDmg}`, 'fusion', 'fusion', '⚡ ¡PARRY!', 'fusion', '+1⚡ SIG.');
+        showBossSpeech([{ vi: 'Phản xạ', es: '¡buen' }, { vi: 'tốt!', es: 'reflejo!' }], { stepMs: 200, holdMs: 1200 });
+      } else {
+        const blockDmg = battle.guardActive ? 0 : Math.round(rawEnemyDmg * 0.25);
+        battle.playerHp = Math.max(1, battle.playerHp - blockDmg);
+        battle.posture = Math.max(0, battle.posture - 1);
+        chargeOverdrive(18);
+        playSfx('shield');
+        FX.burstArena(false, ['#38e6b4', '#fff'], 14);
+        triggerFx(blockDmg > 0 ? `-${blockDmg}` : '🛡 0', blockDmg > 0 ? 'shield' : 'heal', null, '🛡 ¡BLOQUEO!', '');
+      }
+
+      if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+        triggerPostureBreak(gym);
+      }
+      logTurnEntry({ vi: cl.answer.vi || cl.fallbackVi, es: cl.answer.literal || cl.answer.spoken || '', audio: cl.audio, tone: cl.options[cl.answerIdx]?.tone, missed: false });
+      persist();
+      if (checkVictory(gym)) return;
+      setTimeout(() => {
+        if (battle && !battle.finished && battle.phase === 'clash') startNewPlayerAssault();
+      }, isParry ? 760 : 520);
       patchBattleUI();
-    }, 230);
+      return;
+    }
+
+    // Missed or Timed Out!
+    FX.resolveClash(false);
+    const dmgTaken = Math.max(6, Math.round(rawEnemyDmg * (battle.guardActive ? 0.42 : 1.0)));
+    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+    battle.playerHp = Math.max(0, battle.playerHp - dmgTaken);
+    battle.streak = 0;
+    battle.mistakesInBattle += 1;
+    state.stats.mistakes += 1;
+    playSfx('error');
+    haptic([40, 25, 40]);
+    animateSpriteHit('player-sprite', true);
+    FX.burstArena(false, ['#ff3b30', '#ffd2b8'], 22);
+    triggerFx(`-${dmgTaken}`, 'enemy', 'enemy', idx < 0 ? '¡LENTO!' : '¡IMPACTO!', '');
+    showBossSpeech([{ vi: 'Trúng rồi!', es: '¡te di!' }], { stepMs: 200, holdMs: 1200 });
+    logTurnEntry({ vi: cl.answer.vi || cl.fallbackVi, es: cl.answer.literal || cl.answer.spoken || '', audio: cl.audio, tone: cl.options[cl.answerIdx]?.tone, missed: true });
+
+    if (battle.playerHp <= 0) {
+      handleDefeat(gym);
+      patchBattleUI();
+      return;
+    }
+
+    battle.clashFeedback = {
+      correctLabel: cl.options[cl.answerIdx].label,
+      correctSub: cl.options[cl.answerIdx].sub,
+      correctEs: cl.options[cl.answerIdx].es || '',
+      audio: cl.audio,
+      options: cl.options,
+      answerIdx: cl.answerIdx,
+      dmgTaken,
+      timedOut: idx < 0,
+    };
+    persist();
+    patchBattleUI();
   }
 
   function handleDefeat(gym) {
@@ -1707,226 +2389,66 @@
     stopBattleTicker();
     lastAtbTickStep = -1;
     battleTickId = setInterval(() => {
-      if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing || battle.comboRibbon || currentTab !== 'battle') return;
+      if (!battle || battle.finished || battle.choosingBlessing || battle.phase === 'ko_seq' || currentTab !== 'battle') return;
       if (typeof document !== 'undefined' && document.hidden) return;
       const modalOpen = !document.getElementById('modal-root')?.classList.contains('hidden');
       const cutinOpen = !document.getElementById('cutin-root')?.classList.contains('hidden');
       if (modalOpen || cutinOpen) return;
 
       const now = Date.now();
-      const arena = document.querySelector('.arena-box');
+      const arena = document.getElementById('arena-box');
+
+      // Active Beam Struggle Clash timer
+      if (battle.phase === 'clash' && battle.clash && !battle.clash.resolved && !battle.clashFeedback) {
+        if (now < (battle.clash.pausedUntil || 0)) return;
+        const elapsed = Math.max(0, now - battle.clash.startedAt);
+        const progress = Math.min(1, elapsed / battle.clash.durMs);
+        const ratio = 0.56 - progress * 0.42;
+        FX.setClashRatio(ratio);
+        updateClashHum(progress);
+        const meterFill = document.getElementById('clash-meter-fill');
+        if (meterFill) {
+          meterFill.style.width = `${Math.max(0, (1 - progress) * 100).toFixed(1)}%`;
+          meterFill.classList.toggle('hot', progress >= 0.68);
+        }
+        if (progress >= 0.72) {
+          const tickB = Math.floor(progress * 15);
+          if (tickB !== lastAtbTickStep) { lastAtbTickStep = tickB; playTick(true); }
+        }
+        if (progress >= 1) {
+          resolveClashChoice(-1);
+        }
+        return;
+      }
+
+      // Gentle player-phase pressure ATB
+      if (battle.phase !== 'player' || battle.busyAction) return;
       const fill = document.getElementById('enemy-atb-fill');
       const isFrozen = now < (battle.freezeUntil || 0);
-
       if (arena) arena.classList.toggle('arena-frozen', isFrozen);
       if (fill) fill.classList.toggle('frozen', isFrozen);
-
-      if (isFrozen || now < (battle.pauseUntil || 0)) return;
+      if (isFrozen || battle.breakStunned || now < (battle.pauseUntil || 0)) return;
 
       const gym = GYMS_MAP[battle.gymId];
-      const bellSlow = 1 + (state.relics.goldBell || 0) * 0.12;
-      const phaseSpeed = battle.phase2Active ? 1.18 : 1.0;
-      const endlessAdd = battle.mode === 'endless' ? (battle.endlessBlessings.atbAdd || 0) : 0;
-      const effectiveSec = Math.max(5.5, ((gym.atbSec || 13) + endlessAdd) * bellSlow / phaseSpeed);
+      const bellSlow = 1 + (state.relics.goldBell || 0) * 0.14;
+      const effectiveSec = Math.max(10, ((gym.atbSec || 14) + 5) * bellSlow);
       battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
-
       if (fill) {
         fill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
-        fill.classList.toggle('hot', battle.enemyAtb >= 70);
+        fill.classList.toggle('hot', battle.enemyAtb >= 74);
       }
-      if (arena) {
-        arena.classList.toggle('arena-danger', battle.enemyAtb >= 72);
-      }
+      if (arena) arena.classList.toggle('arena-danger', battle.enemyAtb >= 76);
 
-      if (battle.enemyAtb >= 75) {
-        const tickBucket = Math.floor(battle.enemyAtb / 6);
-        if (tickBucket !== lastAtbTickStep) {
-          lastAtbTickStep = tickBucket;
-          playTick(battle.enemyAtb >= 88);
-        }
-      }
-
-      if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn && battle.challenge && !battle.challenge.audioOnly && battle.challenge.kind !== 'trap') {
+      if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn && battle.mission && !battle.mission.audioOnly) {
         battle.tauntShownForTurn = true;
         const t = gym.taunts ? gym.taunts[Math.floor(Math.random() * gym.taunts.length)] : [{ vi: 'Nhanh lên!', es: '¡date prisa!' }];
         showBossSpeech(t, { stepMs: 210, holdMs: 1650 });
       }
-
       if (battle.enemyAtb >= 100) {
-        triggerEnemyTimedAttack();
+        battle.enemyAtb = 0;
+        endPlayerAssault();
       }
     }, 100);
-  }
-
-  function buildBattleHand(gym, challenge) {
-    const ownedIds = Object.keys(state.cards);
-    const handSet = new Set();
-
-    if (challenge && challenge.kind === 'recipe' && challenge.recipe) {
-      challenge.recipe.cards.forEach((id) => handSet.add(id));
-    } else if (challenge && challenge.kind === 'word' && challenge.card) {
-      handSet.add(challenge.card.id);
-    }
-
-    // Prioritize favorite companion card when it fits naturally in distractors
-    if (state.favCardId && CARDS_MAP[state.favCardId] && handSet.size < 9) {
-      handSet.add(state.favCardId);
-    }
-
-    const pool = [...gym.allowedCards, ...ownedIds].filter((id) => CARDS_MAP[id]);
-    const uniquePool = [...new Set(pool)];
-    for (let i = uniquePool.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [uniquePool[i], uniquePool[j]] = [uniquePool[j], uniquePool[i]];
-    }
-    for (const id of uniquePool) {
-      if (handSet.size >= 9) break;
-      handSet.add(id);
-    }
-    for (const c of DATA.CARDS) {
-      if (handSet.size >= 9) break;
-      if (state.cards[c.id]) handSet.add(c.id);
-    }
-
-    const hand = Array.from(handSet);
-    for (let i = hand.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [hand[i], hand[j]] = [hand[j], hand[i]];
-    }
-    return hand;
-  }
-
-  function rollChallenge(isFirstTurn = false) {
-    const gym = GYMS_MAP[battle.gymId];
-    battle.slots = [];
-    battle.eliminatedIds = [];
-    battle.hintRevealed = false;
-    battle.lanternTargetId = null;
-    battle.enemyAtb = 0;
-    battle.tauntShownForTurn = false;
-    battle.dealKey += 1;
-    lastAtbTickStep = -1;
-    pauseAtbBrief(isFirstTurn ? 4400 : 1500);
-
-    const roll = Math.random();
-    const eligibleTraps = DATA.TRAPS.filter((t) => t.minGym <= (battle.mode === 'endless' ? Math.max(2, gym.order) : gym.order));
-
-    if (!isFirstTurn && gym.trapRate > 0 && eligibleTraps.length > 0 && roll < gym.trapRate) {
-      const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
-      const answerIdx = Math.floor(Math.random() * trap.options.length);
-      battle.challenge = { kind: 'trap', trap, answerIdx, answer: trap.options[answerIdx] };
-      battle.hand = [];
-      setTimeout(() => {
-        if (battle && !battle.finished && battle.challenge && battle.challenge.kind === 'trap') {
-          pauseAtbBrief(3200);
-          playNeuralAudio(battle.challenge.answer.audio, 1.0, null, battle.challenge.answer.vi);
-        }
-      }, isFirstTurn ? 1050 : 220);
-      return;
-    }
-
-    const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
-    const wantsRecipe = gymRecipes.length > 0 && (gym.shield || Math.random() < (gym.order === 1 ? 0.55 : 0.78));
-
-    if (wantsRecipe) {
-      const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
-      const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate;
-      battle.challenge = { kind: 'recipe', recipe, audioOnly };
-      battle.hand = buildBattleHand(gym, battle.challenge);
-      if (audioOnly) {
-        setTimeout(() => {
-          if (battle && !battle.finished && battle.challenge && battle.challenge.recipe === recipe) {
-            pauseAtbBrief(3400);
-            playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
-          }
-        }, 220);
-      }
-      return;
-    }
-
-    const candidates = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
-    const card = candidates[Math.floor(Math.random() * candidates.length)] || DATA.CARDS[0];
-    const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate;
-    battle.challenge = { kind: 'word', card, audioOnly };
-    battle.hand = buildBattleHand(gym, battle.challenge);
-    if (audioOnly) {
-      setTimeout(() => {
-        if (battle && !battle.finished && battle.challenge && battle.challenge.card === card) {
-          pauseAtbBrief(2800);
-          playNeuralAudio(card.audio, 1.0, null, card.vi);
-        }
-      }, 220);
-    }
-  }
-
-  function triggerFx(popText, popKind, vfxType = null, effText = null, effKind = '', coinBurstText = null) {
-    if (!battle) return;
-    battle.fxSeq += 1;
-    const seq = battle.fxSeq;
-    battle.popText = popText;
-    battle.popKind = popKind;
-    battle.vfxType = vfxType;
-    battle.effText = effText;
-    battle.effKind = effKind;
-    battle.coinBurstText = coinBurstText;
-    setTimeout(() => {
-      if (battle && battle.fxSeq === seq) {
-        battle.popText = null;
-        battle.vfxType = null;
-        battle.effText = null;
-        battle.coinBurstText = null;
-        document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner, .coin-burst').forEach((el) => el.remove());
-      }
-    }, 900);
-  }
-
-  function applyEnemyCounter(gym, mult, reasonText, extraFb) {
-    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
-    const phaseMult = battle.phase2Active ? 1.25 : 1.0;
-    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
-    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
-    battle.bossCharge = Math.min(3, battle.bossCharge + 1);
-    const isSpecial = battle.bossCharge >= 3;
-    const specialMult = isSpecial ? 1.4 : 1.0;
-    if (isSpecial) battle.bossCharge = 0;
-
-    const dmg = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * mult * specialMult));
-    battle.streak = 0;
-    battle.mistakesInBattle += 1;
-    battle.chiliActive = false;
-    state.stats.mistakes += 1;
-    battle.enemyLunge = true;
-    showBossSpeech(
-      isSpecial
-        ? [{ vi: 'Tuyệt chiêu!', es: '¡especial!' }]
-        : [{ vi: 'Sai rồi!', es: '¡error!' }, { vi: 'Phản đòn!', es: '¡contraataco!' }],
-      { stepMs: 210, holdMs: 1650 }
-    );
-    clearComboRibbon();
-    playSfx('error');
-    haptic([40, 25, 40]);
-    patchBattleUI();
-
-    FX.launchProjectile(false, isSpecial ? '#ff2a1a' : '#ff5c42', () => {
-      if (!battle || battle.finished) return;
-      battle.playerHp = Math.max(0, battle.playerHp - dmg);
-      battle.playerHit = true;
-      battle.arenaShake = true;
-      FX.burstArena(false, ['#ff5c42', '#ffd2b8', '#8f140d'], isSpecial ? 26 : 16);
-      triggerFx(`-${dmg}`, 'enemy', 'enemy', isSpecial ? '¡ATAQUE ESPECIAL!' : null, '');
-      battle.feedback = {
-        ok: false,
-        title: `${isSpecial ? '💥 Especial · ' : ''}${reasonText} (-${dmg} HP)`,
-        ...extraFb,
-      };
-      if (battle.playerHp <= 0) {
-        handleDefeat(gym);
-      } else {
-        battle.awaitingNext = true;
-        persist();
-      }
-      patchBattleUI();
-    }, 220);
   }
 
   function grantCardDrop(cardId) {
@@ -1944,15 +2466,18 @@
   function checkVictory(gym) {
     if (gym.phase2 && !battle.phase2Active && battle.enemyHp <= Math.round(battle.enemyMaxHp * 0.5) && battle.enemyHp > 0) {
       battle.phase2Active = true;
-      showSlashCutin('phase2', `🔥 ${gym.name} · FASE 2`, '¡Ahora sus ataques son más rápidos y feroces!');
+      showSlashCutin('phase2', `${gym.name.toUpperCase()} · FASE 2`, gym.phase2WeakType ? `¡Cambia debilidad a ${DATA.TYPES[gym.phase2WeakType]?.name || ''}!` : '¡Ahora ataca más feroz!', gym.portrait);
       showBossSpeech([{ vi: 'Bây giờ', es: 'ahora' }, { vi: 'nghiêm túc!', es: '¡en serio!' }], { stepMs: 240, holdMs: 1850 });
     }
     if (battle.enemyHp <= 0) {
       clearComboRibbon();
       clearBossSpeech();
+      stopClashHum();
+      FX.stopClash();
+
       if (battle.mode === 'endless') {
-        playSfx('victoryFanfare');
-        FX.confetti(30);
+        playKoSwell();
+        FX.confetti(34);
         if (battle.wave % 2 === 0) {
           battle.choosingBlessing = true;
           const pool = [...DATA.ENDLESS_BLESSINGS];
@@ -1968,50 +2493,63 @@
         return true;
       }
 
-      battle.finished = 'win';
+      if (battle.phase === 'ko_seq') return true;
+      battle.phase = 'ko_seq';
       stopBattleTicker();
-      state.stats.battlesWon += 1;
-      state.gymWins[gym.id] = (state.gymWins[gym.id] || 0) + 1;
-      state.chestCharge = Math.min(3, (state.chestCharge || 0) + 1);
-      recordQuestProgress('win', 1);
+      state.stats.koFinishers = (state.stats.koFinishers || 0) + 1;
+      playKoSwell();
+      FX.playKoSequence(gym, battle.lastWinningPhrase || 'CHIẾN THẮNG!', () => {
+        if (!battle) return;
+        battle.finished = 'win';
+        state.stats.battlesWon += 1;
+        state.gymWins[gym.id] = (state.gymWins[gym.id] || 0) + 1;
+        state.chestCharge = Math.min(3, (state.chestCharge || 0) + 1);
+        recordQuestProgress('win', 1);
 
-      const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
-      const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
-      const firstTime = !state.badges.includes(gym.id);
-      const hpRatio = battle.playerHp / battle.playerMaxHp;
-      let stars = 1;
-      if (hpRatio >= 0.55) stars = 2;
-      if (battle.mistakesInBattle === 0 || state.difficulty === 'maestro') stars = 3;
-      if (battle.mistakesInBattle === 0) state.stats.perfectWins = (state.stats.perfectWins || 0) + 1;
-      const prevStars = state.gymStars[gym.id] || 0;
-      state.gymStars[gym.id] = Math.max(prevStars, stars);
-      battle.earnedStars = stars;
-      battle.firstTimeWin = firstTime;
+        const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+        const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
+        const firstTime = !state.badges.includes(gym.id);
+        const hpRatio = battle.playerHp / battle.playerMaxHp;
+        let stars = 1;
+        if (hpRatio >= 0.55) stars = 2;
+        if (battle.mistakesInBattle === 0 || state.difficulty === 'maestro') stars = 3;
+        if (battle.mistakesInBattle === 0) state.stats.perfectWins = (state.stats.perfectWins || 0) + 1;
+        const prevStars = state.gymStars[gym.id] || 0;
+        state.gymStars[gym.id] = Math.max(prevStars, stars);
+        battle.earnedStars = stars;
+        battle.firstTimeWin = firstTime;
 
-      const mult = (firstTime ? 1.0 : 0.65) * diff.rewardMult;
-      const w = Math.round(gym.rewardWisdom * mult);
-      const d = Math.round(gym.rewardDong * mult * coinRelicMult);
-      const e = Math.round(gym.rewardEssence * mult);
-      state.wisdom += w;
-      state.dong += d;
-      state.essence += e;
-      if (firstTime) state.badges.push(gym.id);
+        let rank = 'C';
+        if (battle.mistakesInBattle === 0 && (battle.parriesInBattle >= 1 || battle.breaksInBattle >= 1)) rank = 'S';
+        else if (battle.mistakesInBattle <= 1 && hpRatio >= 0.5) rank = 'A';
+        else if (hpRatio >= 0.3) rank = 'B';
+        battle.duelRank = rank;
 
-      const dropPool = (gym.dropPool && gym.dropPool.length ? gym.dropPool : gym.allowedCards).filter((id) => CARDS_MAP[id]);
-      const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0);
-      const drops = [];
-      for (let i = 0; i < dropCount; i++) {
-        drops.push(grantCardDrop(dropPool[Math.floor(Math.random() * dropPool.length)]));
-      }
-      battle.drops = drops;
-      battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars };
-      playSfx('victoryFanfare');
-      FX.confetti(64);
-      setTimeout(() => playSfx('starPop'), 220);
-      if (stars >= 2) setTimeout(() => playSfx('starPop'), 420);
-      if (stars >= 3) setTimeout(() => playSfx('starPop'), 620);
-      persist();
-      updateHud();
+        const mult = (firstTime ? 1.0 : 0.65) * diff.rewardMult;
+        const w = Math.round(gym.rewardWisdom * mult);
+        const d = Math.round(gym.rewardDong * mult * coinRelicMult);
+        const e = Math.round(gym.rewardEssence * mult);
+        state.wisdom += w;
+        state.dong += d;
+        state.essence += e;
+        if (firstTime) state.badges.push(gym.id);
+
+        const dropPool = (gym.dropPool && gym.dropPool.length ? gym.dropPool : gym.allowedCards).filter((id) => CARDS_MAP[id]);
+        const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0);
+        const drops = [];
+        for (let i = 0; i < dropCount; i++) {
+          drops.push(grantCardDrop(dropPool[Math.floor(Math.random() * dropPool.length)]));
+        }
+        battle.drops = drops;
+        battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars, rank };
+        playSfx('victoryFanfare');
+        setTimeout(() => playSfx('starPop'), 180);
+        if (stars >= 2) setTimeout(() => playSfx('starPop'), 360);
+        if (stars >= 3) setTimeout(() => playSfx('starPop'), 540);
+        persist();
+        updateHud();
+        patchBattleUI();
+      });
       return true;
     }
     return false;
@@ -2025,7 +2563,7 @@
     });
     if (battle.dragonTurns > 0) bonusMult *= 2.0;
     if (battle.mode === 'endless') bonusMult *= (battle.endlessBlessings.goldMult || 1);
-    const total = Math.round(coins * bonusMult);
+    const total = Math.round(coins * bonusMult * (getHeroBonuses().coinMult || 1));
     if (total > 0) {
       state.dong += total;
       updateHud();
@@ -2037,60 +2575,41 @@
   function chargeOverdrive(amount) {
     if (battle.dragonTurns > 0 || battle.overdriveReady) return;
     const odMult = battle.mode === 'endless' ? (battle.endlessBlessings.odMult || 1) : 1;
-    battle.overdrive = Math.min(100, battle.overdrive + Math.round(amount * odMult));
+    battle.overdrive = Math.min(100, battle.overdrive + Math.round(amount * odMult * (getHeroBonuses().odMult || 1)));
     if (battle.overdrive >= 100) {
       battle.overdriveReady = true;
       playSfx('fusionReady');
-      toast('🐉 ¡Overdrive al 100 %! Pulsa ¡DESATAR! en tu barra.');
+      toast('🐉 ¡ALIENTO DEL DRAGÓN al 100 %! Pulsa ¡DESATAR!');
     }
   }
 
   function showFastRibbon(fb, isNewPhrase = false) {
     if (!battle) return;
+    clearComboRibbon();
     battle.comboRibbon = fb;
     const slot = document.getElementById('battle-combo-ribbon');
     if (slot) {
-      slot.innerHTML = `<div class="combo-ribbon" id="active-combo-ribbon" title="Toca para pasar ya">
-        <div class="combo-ribbon-main">
-          <div class="combo-ribbon-vi">✓ ${esc(fb.vi)}</div>
-          <div class="combo-ribbon-sub">Lit: ${esc(fb.literal)} · Hab: ${esc(fb.spoken)}</div>
-        </div>
-        <button type="button" class="combo-ribbon-btn" id="btn-ribbon-info" aria-label="Ver explicación">📖</button>
+      slot.innerHTML = `<div class="combo-ribbon ${isNewPhrase ? 'new-phrase' : ''}">
+        <span class="cr-vi">${esc(fb.vi)}</span>
+        <span class="cr-es">${esc(fb.spoken || fb.literal || '')}</span>
+        <button type="button" class="cr-btn" id="btn-cr-info">📖</button>
       </div>`;
-      const rib = document.getElementById('active-combo-ribbon');
-      if (rib) {
-        rib.onclick = (e) => {
-          if (e.target.closest('#btn-ribbon-info')) {
-            e.stopPropagation();
-            if (battle.autoNextTimer) clearTimeout(battle.autoNextTimer);
-            openFeedbackModal(fb);
-            return;
-          }
-          clearComboRibbon();
-          battle.awaitingNext = false;
-          battle.turn += 1;
-          rollChallenge(false);
-          patchBattleUI();
-        };
-      }
+      const ib = document.getElementById('btn-cr-info');
+      if (ib) ib.onclick = () => { if (battle.autoNextTimer) clearTimeout(battle.autoNextTimer); openFeedbackModal(fb); };
     }
-    scheduleNextTurnFast(isNewPhrase ? 1850 : 1280);
+    scheduleNextTurnFast(1450);
   }
 
   function openFeedbackModal(fb) {
+    if (!fb) return;
     openModal(`
       <div class="modal-head">
-        <div>
-          <span class="chip ${fb.ok ? 'chip-jade' : 'chip-danger'}">${esc(fb.title)}</span>
-          <h2 class="modal-vi" style="font-size:22px;margin-top:4px">${esc(fb.vi)}</h2>
-        </div>
-        <button type="button" class="modal-close" id="btn-close-modal" aria-label="Cerrar">×</button>
+        <h3 class="modal-title">${esc(fb.vi || 'Detalle')}</h3>
+        <button type="button" class="modal-close" id="btn-close-modal">✕</button>
       </div>
-      <div class="meaning-box">
-        <div class="meaning-row"><strong>Literal:</strong> ${esc(fb.literal)}</div>
-        <div class="meaning-row"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
-        ${fb.phonetic ? `<div class="meaning-row"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
-      </div>
+      <div class="fb-detail" style="margin-bottom:6px"><strong>Literal:</strong> ${esc(fb.literal || '')}</div>
+      <div class="fb-detail" style="margin-bottom:6px"><strong>Hablado:</strong> ${esc(fb.spoken || '')}</div>
+      ${fb.phonetic ? `<div class="fb-detail" style="margin-bottom:8px"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
       ${fb.audio ? `<div class="audio-row">
         <button type="button" class="audio-btn" id="modal-fb-audio">▶ Normal</button>
         <button type="button" class="audio-btn slow" id="modal-fb-slow">🐢 Lento</button>
@@ -2106,295 +2625,8 @@
     if (mfs) mfs.onclick = () => playNeuralAudio(fb.audio, 0.72, mfs, fb.vi);
   }
 
-  function submitBattleAttack() {
-    if (!battle || battle.finished || !battle.challenge || battle.awaitingNext || battle.comboRibbon) return;
-    if (battle.slots.length === 0) {
-      const btn = document.getElementById('btn-attack');
-      if (btn) { btn.classList.remove('card-reject-shake'); void btn.offsetWidth; btn.classList.add('card-reject-shake'); }
-      haptic(18);
-      toast('Elige una carta primero.');
-      return;
-    }
-
-    const gym = GYMS_MAP[battle.gymId];
-    const ch = battle.challenge;
-    const rates = computeRates();
-    const playedIds = [...battle.slots];
-    const isParry = battle.enemyAtb >= 72 && battle.enemyAtb < 100;
-    const isFast = battle.enemyAtb < 45;
-    const fastMult = isParry ? 1.45 : isFast ? 1.3 : 1.0;
-    const dragonMult = battle.dragonTurns > 0 ? 1.8 : 1.0;
-    const chiliMult = battle.chiliActive ? 2.0 : 1.0;
-    const amuletMult = 1 + (state.relics.dragonAmulet || 0) * 0.2;
-    const endFusMult = battle.mode === 'endless' ? (battle.endlessBlessings.fusionMult || 1) : 1;
-    const hasWeak = playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === gym.weakType);
-    const weakMult = hasWeak ? 1.25 : 1.0;
-    const favType = state.favCardId && CARDS_MAP[state.favCardId] ? CARDS_MAP[state.favCardId].type : null;
-    const favMult = favType && playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === favType) ? 1.15 : 1.0;
-
-    let isNewPhrase = false;
-    const assembledRecipe = findExactRecipe(playedIds);
-    if (assembledRecipe && !state.discoveredRecipes.includes(assembledRecipe.id)) {
-      state.discoveredRecipes.push(assembledRecipe.id);
-      state.wisdom += 35;
-      isNewPhrase = true;
-      toast(`¡Nueva frase descubierta: ${assembledRecipe.vi}! (+35 ✦)`);
-    }
-
-    if (ch.kind === 'recipe') {
-      const target = ch.recipe;
-      if (playedIds.join('|') === target.cards.join('|')) {
-        let baseSum = 0;
-        playedIds.forEach((id) => { baseSum += getCardPower(id, true); });
-        const streakBonus = 1 + Math.min(0.6, battle.streak * 0.12);
-        const dmg = Math.round((baseSum * 0.45 + rates.atkBonus) * target.powerMult * streakBonus * amuletMult * endFusMult * weakMult * favMult * fastMult * dragonMult * chiliMult);
-        battle.playerLunge = true;
-        battle.slots = [];
-        pauseAtbBrief(isParry ? 2400 : 1800);
-        playComboSfx(isParry ? 'parry' : 'hit', battle.streak);
-        playNeuralAudio(target.audio, 1.0, null, target.vi);
-        haptic(isParry ? [25, 20, 40] : 22);
-        patchBattleUI();
-
-        FX.launchProjectile(true, isParry ? '#6ef7e0' : '#ffcf4d', () => {
-          if (!battle || battle.finished) return;
-          battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-          battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-          battle.bossCharge = Math.max(0, battle.bossCharge - (isParry ? 2 : 1));
-          battle.streak += 1;
-          battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
-          if (battle.mode === 'endless' && battle.streak > (state.endless.bestCombo || 0)) state.endless.bestCombo = battle.streak;
-          if (battle.streak >= 4) recordQuestProgress('streak4', 1);
-          recordQuestProgress('fusion', 1);
-          if (isParry || isFast) {
-            recordQuestProgress('fast', 1);
-            if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.parryFlash = true; }
-            else state.stats.fastHits = (state.stats.fastHits || 0) + 1;
-          }
-          battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-          state.stats.correctHits += 1;
-          battle.enemyHit = true;
-          battle.hitstopFlash = true;
-          battle.arenaShake = true;
-          if (gym.shield) { battle.shieldCracking = true; playSfx('shatter'); }
-          FX.burstArena(true, isParry ? ['#6ef7e0', '#fff', '#42e09c'] : ['#ffdf6b', '#42e09c', '#ff9900'], 24);
-          const hitCoins = rewardHitCoins(playedIds, isFast || isParry ? 1.35 : 1.0);
-          if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-          chargeOverdrive(isParry ? 42 : isFast ? 38 : 28);
-          battle.chiliActive = false;
-          showBossSpeech(
-            isParry
-              ? [{ vi: 'Cắt lời', es: '¡me' }, { vi: 'tôi rồi!', es: 'cortaste!' }]
-              : [{ vi: 'Câu hay!', es: '¡buena frase!' }],
-            { stepMs: 200, holdMs: 1450 }
-          );
-          const banner = isParry ? '⚡ ¡PARRY ×1.45!' : chiliMult > 1 ? '¡CHILE ×2!' : gym.shield ? '¡ESCUDO ROTO!' : isFast ? '⚡ ¡VELOZ!' : `¡FUSIÓN ${target.powerMult}×!`;
-          triggerFx(`-${dmg}!`, '', 'fusion', banner, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
-
-          const fb = {
-            ok: true,
-            title: `¡FUSIÓN ${target.cards.length}×! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
-            vi: target.vi, literal: target.literal, spoken: target.spoken,
-            phonetic: target.phonetic, audio: target.audio,
-            tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
-          };
-          battle.feedback = fb;
-          if (!checkVictory(gym)) {
-            if (state.fastFlow) {
-              patchBattleUI();
-              showFastRibbon(fb, isNewPhrase);
-            } else {
-              battle.awaitingNext = true;
-              persist();
-              patchBattleUI();
-            }
-          } else {
-            patchBattleUI();
-          }
-        }, 220);
-      } else {
-        const shieldHit = gym.shield && playedIds.length === 1;
-        applyEnemyCounter(gym, shieldHit ? 1.15 : 1.0, shieldHit ? '🛡️ Escudo Gramatical: palabra suelta' : 'Combinación incorrecta', {
-          vi: target.vi, literal: target.literal, spoken: target.spoken,
-          phonetic: target.phonetic, audio: target.audio,
-          tones: target.cards.flatMap((id) => CARDS_MAP[id].tones),
-        });
-      }
-      return;
-    }
-
-    if (ch.kind === 'word') {
-      const target = ch.card;
-      if (playedIds.length === 1 && playedIds[0] === target.id) {
-        const pwr = getCardPower(target.id, true);
-        const streakBonus = 1 + Math.min(0.5, battle.streak * 0.1);
-        let dmg = Math.round((pwr + rates.atkBonus * 0.6) * streakBonus * weakMult * favMult * fastMult * dragonMult * chiliMult);
-        const brokeShield = gym.shield && chiliMult > 1;
-        battle.playerLunge = true;
-        battle.slots = [];
-        pauseAtbBrief(isParry ? 2400 : 1600);
-        playComboSfx(isParry ? 'parry' : 'hit', battle.streak);
-        playNeuralAudio(target.audio, 1.0, null, target.vi);
-        haptic(isParry ? [25, 20, 40] : 16);
-        patchBattleUI();
-
-        FX.launchProjectile(true, isParry ? '#6ef7e0' : hasWeak ? '#ffd24c' : '#42e09c', () => {
-          if (!battle || battle.finished) return;
-          battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-          if (gym.shield && !brokeShield) {
-            dmg = Math.max(8, Math.round(dmg * 0.3));
-            playSfx('shield');
-          } else if (brokeShield) {
-            battle.shieldCracking = true;
-            playSfx('shatter');
-          }
-          battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-          battle.streak += 1;
-          battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
-          if (battle.mode === 'endless' && battle.streak > (state.endless.bestCombo || 0)) state.endless.bestCombo = battle.streak;
-          if (battle.streak >= 4) recordQuestProgress('streak4', 1);
-          if (isParry || isFast) {
-            recordQuestProgress('fast', 1);
-            if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.bossCharge = Math.max(0, battle.bossCharge - 1); battle.parryFlash = true; }
-            else state.stats.fastHits = (state.stats.fastHits || 0) + 1;
-          }
-          battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-          state.stats.correctHits += 1;
-          battle.enemyHit = true;
-          battle.hitstopFlash = !gym.shield || brokeShield;
-          battle.arenaShake = !gym.shield || brokeShield;
-          FX.burstArena(true, isParry ? ['#6ef7e0', '#fff'] : hasWeak ? ['#ffdf6b', '#fff5b8'] : ['#42e09c', '#fff6d9'], 16);
-          const hitCoins = rewardHitCoins([target.id], isFast || isParry ? 1.35 : 1.0);
-          if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-          chargeOverdrive(isParry ? 32 : isFast ? 28 : 20);
-          battle.chiliActive = false;
-          if (isParry) {
-            showBossSpeech([{ vi: 'Phản xạ', es: '¡buen' }, { vi: 'tốt!', es: 'reflejo!' }], { stepMs: 200, holdMs: 1400 });
-          } else if (brokeShield) {
-            showBossSpeech([{ vi: 'Khiên của', es: '¡mi' }, { vi: 'tôi…!', es: 'escudo!' }], { stepMs: 200, holdMs: 1400 });
-          } else if (isFast) {
-            showBossSpeech([{ vi: 'Nhanh quá!', es: '¡qué rápido!' }], { stepMs: 200, holdMs: 1300 });
-          } else {
-            clearBossSpeech();
-          }
-
-          const banner = isParry ? '⚡ ¡PARRY ×1.45!' : brokeShield ? '¡ESCUDO ROTO!' : gym.shield ? 'ESCUDO ACTIVO' : hasWeak ? '¡DÉBIL ×1.25!' : isFast ? '⚡ ¡VELOZ!' : null;
-          triggerFx(gym.shield && !brokeShield ? `🛡️ -${dmg}` : `-${dmg}`, gym.shield && !brokeShield ? 'shield' : '', 'slash', banner, brokeShield || isParry ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
-
-          const fb = {
-            ok: true,
-            title: `¡Acierto! (-${dmg} HP)${hitCoins > 0 ? ` · +${hitCoins} ₫` : ''}`,
-            vi: target.vi, literal: target.literal, spoken: target.spoken,
-            phonetic: target.phonetic, audio: target.audio, tones: target.tones,
-          };
-          battle.feedback = fb;
-          if (!checkVictory(gym)) {
-            if (state.fastFlow) {
-              patchBattleUI();
-              showFastRibbon(fb, false);
-            } else {
-              battle.awaitingNext = true;
-              persist();
-              patchBattleUI();
-            }
-          } else {
-            patchBattleUI();
-          }
-        }, 210);
-      } else {
-        applyEnemyCounter(gym, 0.95, 'Carta equivocada', {
-          vi: target.vi, literal: target.literal, spoken: target.spoken,
-          phonetic: target.phonetic, audio: target.audio, tones: target.tones,
-        });
-      }
-    }
-  }
-
-  function submitTrapChoice(idx) {
-    if (!battle || battle.finished || !battle.challenge || battle.challenge.kind !== 'trap' || battle.awaitingNext || battle.comboRibbon) return;
-    const gym = GYMS_MAP[battle.gymId];
-    const ch = battle.challenge;
-    const chosen = ch.trap.options[idx];
-    const answer = ch.answer;
-    if (idx === ch.answerIdx) {
-      const isParry = battle.enemyAtb >= 72 && battle.enemyAtb < 100;
-      const isFast = battle.enemyAtb < 45;
-      const dragonMult = battle.dragonTurns > 0 ? 1.8 : 1.0;
-      const chiliMult = battle.chiliActive ? 2.0 : 1.0;
-      const dmg = Math.round((52 + gym.order * 16 + battle.streak * 10) * (isParry ? 1.45 : isFast ? 1.25 : 1.0) * dragonMult * chiliMult);
-      battle.playerLunge = true;
-      pauseAtbBrief(2200);
-      playComboSfx(isParry ? 'parry' : 'hit', battle.streak + 1);
-      playNeuralAudio(answer.audio, 1.0, null, answer.vi);
-      haptic([20, 20, 35]);
-
-      FX.launchProjectile(true, '#6ef7e0', () => {
-        if (!battle || battle.finished) return;
-        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
-        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
-        battle.bossCharge = Math.max(0, battle.bossCharge - (isParry ? 2 : 1));
-        battle.streak += 1;
-        battle.maxStreak = Math.max(battle.maxStreak, battle.streak);
-        state.stats.trapsHit = (state.stats.trapsHit || 0) + 1;
-        recordQuestProgress('trap', 1);
-        if (isParry || isFast) {
-          recordQuestProgress('fast', 1);
-          if (isParry) { state.stats.parryCount = (state.stats.parryCount || 0) + 1; battle.enemyAtb = 0; battle.parryFlash = true; }
-        }
-        battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
-        state.stats.correctHits += 1;
-        battle.enemyHit = true;
-        battle.hitstopFlash = true;
-        battle.arenaShake = true;
-        FX.burstArena(true, ['#6ef7e0', '#ffdf6b', '#fff'], 22);
-        const coinBonus = Math.round((10 + gym.order * 5) * (1 + (state.relics.luckyCoin || 0) * 0.25) * (battle.dragonTurns > 0 ? 2 : 1));
-        state.dong += coinBonus;
-        updateHud();
-        FX.flyCoinsFrom(document.querySelector('.enemy-sprite-wrap'), 4);
-        if (battle.dragonTurns > 0) battle.dragonTurns -= 1;
-        chargeOverdrive(isParry ? 38 : 30);
-        battle.chiliActive = false;
-        showBossSpeech([{ vi: 'Tai tinh', es: '¡buen' }, { vi: 'đấy…!', es: 'oído!' }], { stepMs: 200, holdMs: 1400 });
-        triggerFx(`-${dmg}!`, '', 'fusion', isParry ? '⚡ ¡PARRY TONAL!' : '¡CRÍTICO TONAL!', 'fusion', `+${coinBonus} ₫`);
-
-        const fb = {
-          ok: true,
-          title: `¡Oído tonal perfecto! (-${dmg} HP · +${coinBonus} ₫)`,
-          vi: `${answer.vi} (${DATA.TONES[answer.tone].name})`,
-          literal: answer.literal,
-          spoken: `Tono ${DATA.TONES[answer.tone].label.toLowerCase()}.`,
-          phonetic: `${answer.vi} → ${DATA.TONES[answer.tone].desc}`,
-          audio: answer.audio, tones: [answer.tone],
-          trapOptions: ch.trap.options, answerIdx: ch.answerIdx,
-        };
-        battle.feedback = fb;
-        if (!checkVictory(gym)) {
-          if (state.fastFlow) {
-            patchBattleUI();
-            showFastRibbon(fb, false);
-          } else {
-            battle.awaitingNext = true;
-            persist();
-            patchBattleUI();
-          }
-        } else {
-          patchBattleUI();
-        }
-      }, 210);
-    } else {
-      applyEnemyCounter(gym, 1.15, `¡Caíste en la trampa! Dijiste «${chosen.vi}»`, {
-        vi: `Era: ${answer.vi} (${DATA.TONES[answer.tone].name})`,
-        literal: `${answer.literal} (no «${chosen.literal}»)`,
-        spoken: DATA.TONES[answer.tone].label,
-        phonetic: DATA.TONES[answer.tone].desc,
-        audio: answer.audio, tones: [answer.tone],
-        trapOptions: ch.trap.options, answerIdx: ch.answerIdx,
-      });
-    }
-  }
-
   function useBattleItem(itemId) {
-    if (!battle || battle.finished || battle.awaitingNext || battle.choosingBlessing) return;
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction || battle.choosingBlessing) return;
     const qty = state.items[itemId] || 0;
     if (qty <= 0) { toast('Compra más en la pestaña Tienda.'); return; }
     if (itemId === 'coffee') {
@@ -2402,19 +2634,19 @@
       state.items.coffee -= 1;
       const heal = Math.round(battle.playerMaxHp * 0.4);
       battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
-      pauseAtbBrief(3000);
+      battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
       playSfx('coin');
-      FX.burstArena(false, ['#42e09c', '#b7ffd3', '#fff'], 16);
-      triggerFx(`+${heal} HP`, 'heal', null, '¡CAFÉ CURATIVO!', 'fusion');
-      toast(`☕ +${heal} HP y rival frenado 3 s`);
+      FX.burstArena(false, ['#38e6b4', '#fff'], 16);
+      triggerFx(`+${heal} HP`, 'heal', null, '¡CAFÉ +1⚡!', 'fusion');
+      toast(`☕ +${heal} HP y +1⚡`);
     } else if (itemId === 'freeze') {
       state.items.freeze -= 1;
-      battle.freezeUntil = Date.now() + 10000;
+      battle.freezeUntil = Date.now() + 14000;
       showBossSpeech([{ vi: 'Lạnh quá…!', es: '¡qué frío!' }], { stepMs: 220, holdMs: 1650 });
       playSfx('shield');
-      FX.burstArena(true, ['#7ce7ff', '#d4f6ff', '#fff'], 20);
-      triggerFx('❄', 'shield', null, '¡RIVAL CONGELADO 10s!', '');
-      toast('🧊 Barra de ataque congelada 10 s.');
+      FX.burstArena(true, ['#7ce7ff', '#fff'], 20);
+      triggerFx('❄', 'shield', null, '¡CONGELADO!', '');
+      toast('🧊 El profesor pierde su próximo ataque.');
     } else if (itemId === 'chili') {
       if (battle.chiliActive) { toast('¡Ya tienes el Chile activo!'); return; }
       state.items.chili -= 1;
@@ -2425,8 +2657,9 @@
     } else if (itemId === 'lantern') {
       state.items.lantern -= 1;
       battle.hintRevealed = true;
-      if (battle.challenge.kind === 'recipe') battle.lanternTargetId = battle.challenge.recipe.cards[0];
-      else if (battle.challenge.kind === 'word') battle.lanternTargetId = battle.challenge.card.id;
+      battle.mistCleared = true;
+      if (battle.mission && battle.mission.kind === 'recipe') battle.lanternTargetId = battle.mission.recipe.cards[0];
+      else if (battle.mission && battle.mission.kind === 'word') battle.lanternTargetId = battle.mission.card.id;
       playSfx('fusionReady');
       toast('🏮 Pistas reveladas y 1.ª carta señalada.');
     }
@@ -2466,6 +2699,13 @@
       appEl.classList.toggle('in-battle', currentTab === 'battle' && !!battle);
       appEl.classList.remove('tab-battle', 'tab-deck', 'tab-phrases', 'tab-dojo', 'tab-packs');
       appEl.classList.add(`tab-${currentTab}`);
+      [...appEl.classList].forEach((cl) => {
+        if (cl.startsWith('skin-') || cl.startsWith('aura-')) appEl.classList.remove(cl);
+      });
+      if (state.gacha) {
+        appEl.classList.add(`skin-${state.gacha.equippedSkin || 'skin_default'}`);
+        appEl.classList.add(`aura-${state.gacha.equippedAura || 'aura_default'}`);
+      }
     }
     const main = document.getElementById('main-view');
     if (currentTab === 'battle') {
@@ -2574,7 +2814,7 @@
           const isSel = g.id === selectedGymId;
           const st = state.gymStars[g.id] || 0;
           return `<button type="button" class="map-node ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''} ${isTarget && !cleared ? 'active-target' : ''} ${isSel ? 'selected' : ''}" style="left:${coord.x}%;top:${coord.y}%" data-select-gym="${esc(g.id)}" aria-label="${esc(g.name)} en ${esc(g.city)}">
-            ${isTarget ? `<div class="map-player-token"><img src="assets/images/player_trainer.webp" alt="" /></div>` : ''}
+            ${isTarget ? `<div class="map-player-token"><img src="${esc(getEquippedHero().portrait)}" alt="" /></div>` : ''}
             <div class="map-node-ring">
               <img class="map-node-img" src="${esc(g.portrait)}" alt="${esc(g.name)}" />
               <span class="map-node-star">${cleared ? '✓' : unlocked ? g.order : '🔒'}</span>
@@ -2585,6 +2825,9 @@
         }).join('')}
 
         <button type="button" class="map-fab map-fab-left" id="btn-open-endless" title="Torneo del Dragón: oleadas infinitas">🐉 Torneo${state.endless.bestWave ? ` (O.${state.endless.bestWave})` : ''}</button>
+        <button type="button" class="map-fab map-fab-gacha" id="btn-open-gacha" title="Altar Gacha Diario Gratis: personajes y estilo">
+          ⛩ Gacha${hasDailyGacha() ? '<span class="badge-dot"></span>' : ''}
+        </button>
         <button type="button" class="map-fab map-fab-right" id="btn-open-missions" title="Misiones diarias, logros e hitos">
           📋 Misiones${claimableCount > 0 ? '<span class="badge-dot"></span>' : ''}
         </button>
@@ -2636,6 +2879,8 @@
 
     const misBtn = document.getElementById('btn-open-missions');
     if (misBtn) misBtn.onclick = () => openMissionsModal('quests');
+    const gachaBtn = document.getElementById('btn-open-gacha');
+    if (gachaBtn) gachaBtn.onclick = () => openGachaModal('summon');
   }
 
   function renderVfxSvg(vfxType) {
@@ -2661,6 +2906,12 @@
     return '';
   }
 
+  function renderMiniToneSvg(toneId) {
+    const info = DATA.TONES[toneId];
+    if (!info) return '';
+    return `<svg class="mini-tone-svg" viewBox="0 0 60 36" aria-hidden="true"><polyline points="${info.points}" fill="none" stroke="${info.color}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  }
+
   function mountBattleShell(main) {
     const gym = GYMS_MAP[battle.gymId];
     main.innerHTML = `<div class="view-pad battle-pad">
@@ -2669,9 +2920,8 @@
           <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Mapa</button>
           <span class="chip chip-jade" id="battle-city-chip">${battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : esc(gym.city)}</span>
           <div style="display:flex;align-items:center;gap:3px">
-            <button type="button" class="battle-flow-pill ${state.fastFlow ? 'fast' : ''}" id="btn-flow-toggle" title="Cambiar entre ritmo rápido y modo estudio">${state.fastFlow ? '⚡' : '📖'}</button>
-            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:3px 6px" title="Efectos de sonido">${state.sfxMuted ? '🔇' : '🔊'}</button>
-            <button type="button" class="btn btn-soft btn-sm hidden" id="btn-last-fb" title="Explicación del último turno" style="padding:3px 6px">📖</button>
+            <button type="button" class="battle-flow-pill ${state.fastFlow ? 'fast' : ''}" id="btn-flow-toggle" title="Ritmo rápido / Modo estudio">${state.fastFlow ? '⚡' : '📖'}</button>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:3px 6px" title="Sonidos del juego">${state.sfxMuted ? '🔇' : '🔊'}</button>
             <span class="chip" id="battle-streak-chip">Racha 0</span>
           </div>
         </div>
@@ -2680,9 +2930,6 @@
           <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
           <div class="arena-shade"></div>
           <canvas id="arena-fx-canvas" aria-hidden="true"></canvas>
-
-          <div class="battle-pad-enemy" aria-hidden="true"></div>
-          <div class="battle-pad-player" aria-hidden="true"></div>
 
           <div class="fighter-hud enemy-hud">
             <div class="fh-row">
@@ -2693,7 +2940,8 @@
               <div class="hp-trail" id="enemy-hp-trail" style="width:100%"></div>
               <div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div>
             </div>
-            <div class="atb-wrap" title="Tiempo para el contraataque del profesor">
+            <div class="posture-row" id="enemy-posture-row" title="Postura: al vaciarla el rival queda aturdido (×2 daño)"></div>
+            <div class="atb-wrap" title="Presión rival antes de su embestida">
               <span class="atb-lbl" id="enemy-atb-lbl">ATB</span>
               <div class="atb-track">
                 <div class="atb-fill" id="enemy-atb-fill" style="width:0%"></div>
@@ -2709,7 +2957,7 @@
           </div>
 
           <div class="player-sprite-wrap" id="player-sprite">
-            <img src="assets/images/player_trainer.webp" alt="Tu entrenador" />
+            <img src="${esc(getEquippedHero().portrait)}" alt="${esc(getEquippedHero().name)}" />
           </div>
 
           <div class="fighter-hud player-hud">
@@ -2721,7 +2969,7 @@
               <div class="hp-trail" id="player-hp-trail" style="width:100%"></div>
               <div class="hp-fill" id="player-hp-fill" style="width:100%"></div>
             </div>
-            <div class="atb-wrap" id="player-od-wrap" title="Overdrive Dragón: ×1.8 daño y ×2 ₫">
+            <div class="atb-wrap" id="player-od-wrap" title="Aliento del Dragón: Ultimate + 2T aura">
               <span class="atb-lbl" id="player-od-lbl">🐉</span>
               <div class="od-track" id="player-od-track">
                 <div class="od-fill" id="player-od-fill" style="width:0%"></div>
@@ -2757,74 +3005,68 @@
       persist();
       const btn = document.getElementById('btn-flow-toggle');
       if (btn) { btn.textContent = state.fastFlow ? '⚡' : '📖'; btn.classList.toggle('fast', state.fastFlow); }
-      toast(state.fastFlow ? '⚡ Modo Rápido: avanza solo tras acertar.' : '📖 Modo Estudio: pausa tras cada turno.');
+      toast(state.fastFlow ? '⚡ Modo Rápido activado.' : '📖 Modo Estudio activado.');
     };
     document.getElementById('btn-battle-sfx').onclick = () => {
       state.sfxMuted = !state.sfxMuted;
+      if (state.sfxMuted) stopClashHum();
       persist();
       updateHud();
       document.getElementById('btn-battle-sfx').textContent = state.sfxMuted ? '🔇' : '🔊';
-      toast(state.sfxMuted ? 'Efectos RPG silenciados (la voz sigue activa).' : 'Efectos RPG activados.');
-    };
-    document.getElementById('btn-last-fb').onclick = () => {
-      if (battle && battle.feedback) openFeedbackModal(battle.feedback);
+      toast(state.sfxMuted ? 'Efectos RPG silenciados.' : 'Efectos RPG activados.');
     };
   }
 
   function patchBattleUI() {
     if (!battle || !battleMounted) return;
     const gym = GYMS_MAP[battle.gymId];
+    const activeWeak = getActiveWeakType(gym);
+    const weakInfo = DATA.TYPES[activeWeak];
     const ePct = Math.max(0, Math.min(100, Math.round((battle.enemyHp / battle.enemyMaxHp) * 100)));
     const pPct = Math.max(0, Math.min(100, Math.round((battle.playerHp / battle.playerMaxHp) * 100)));
-    const ch = battle.challenge;
-    const hideHints = gym.hideHints && !battle.hintRevealed;
+    const hideHints = gym.hideHints && !battle.hintRevealed && !battle.mistCleared;
     const isFrozen = Date.now() < (battle.freezeUntil || 0);
-    const isDanger = !battle.finished && !battle.awaitingNext && !battle.choosingBlessing && battle.enemyAtb >= 72;
     const isDragon = battle.dragonTurns > 0;
+    const isClash = battle.phase === 'clash';
 
     // Topbar
     const cityChip = document.getElementById('battle-city-chip');
     if (cityChip) cityChip.textContent = battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : gym.city;
     const streakChip = document.getElementById('battle-streak-chip');
     if (streakChip) {
-      streakChip.textContent = `Racha ${battle.streak}`;
-      streakChip.className = `chip ${battle.streak >= 2 ? 'chip-gold' : ''}`;
+      streakChip.textContent = isClash ? '⚔ CHOQUE' : battle.breakStunned ? '💥 QUIEBRE' : `Racha ${battle.streak}`;
+      streakChip.className = `chip ${isClash ? 'chip-danger' : battle.breakStunned || battle.streak >= 2 ? 'chip-gold' : ''}`;
     }
-    const lastFbBtn = document.getElementById('btn-last-fb');
-    if (lastFbBtn) lastFbBtn.classList.toggle('hidden', !(battle.feedback && !battle.awaitingNext && !battle.finished));
 
-    // Arena box classes (without destroying it!)
+    // Arena box classes
     const arena = document.getElementById('arena-box');
     if (arena) {
-      arena.classList.toggle('anim-arena-shake', !!battle.arenaShake);
       arena.classList.toggle('arena-dragon', isDragon);
       arena.classList.toggle('arena-frozen', isFrozen);
-      arena.classList.toggle('arena-danger', isDanger);
-      arena.classList.toggle('hitstop-flash', !!battle.hitstopFlash);
-      arena.classList.toggle('parry-flash', !!battle.parryFlash);
+      arena.classList.toggle('arena-clash', isClash);
+      arena.classList.toggle('arena-break', !!battle.breakStunned);
     }
 
-    // Sprites & overlays
+    // Sprites & dynamic auras
     const eSpr = document.getElementById('enemy-sprite');
     if (eSpr) {
-      eSpr.classList.toggle('anim-hit', !!battle.enemyHit);
-      eSpr.classList.toggle('anim-lunge-e', !!battle.enemyLunge);
       eSpr.classList.toggle('phase2-glow', !!battle.phase2Active);
+      eSpr.classList.toggle('aura-break', !!battle.breakStunned);
     }
     const pSpr = document.getElementById('player-sprite');
     if (pSpr) {
-      pSpr.classList.toggle('anim-hit', !!battle.playerHit);
-      pSpr.classList.toggle('anim-lunge-p', !!battle.playerLunge);
+      pSpr.classList.toggle('aura-guard', !!battle.guardActive);
+      pSpr.classList.toggle('aura-dragon', isDragon);
     }
     const hex = document.getElementById('enemy-shield-hex');
     if (hex) {
-      hex.classList.toggle('hidden', !gym.shield && !battle.shieldCracking);
-      hex.classList.toggle('shield-crack', !!battle.shieldCracking);
+      hex.classList.toggle('hidden', !(gym.shield && !battle.breakStunned && battle.posture > 0));
+      hex.classList.toggle('shield-crack', battle.posture <= 1 && battle.posture > 0);
     }
     const sweat = document.getElementById('enemy-sweat');
-    if (sweat) sweat.classList.toggle('hidden', ePct >= 28 || battle.enemyHp <= 0);
+    if (sweat) sweat.classList.toggle('hidden', !(ePct < 30 || battle.breakStunned) || battle.enemyHp <= 0);
 
-    // Numeric HP & Trails
+    // Enemy HUD + Posture pips
     const eName = document.getElementById('enemy-name');
     if (eName) eName.textContent = gym.name;
     const eHpTxt = document.getElementById('enemy-hp-txt');
@@ -2837,6 +3079,30 @@
     const eTrail = document.getElementById('enemy-hp-trail');
     if (eTrail) eTrail.style.width = `${Math.max(ePct, battle.prevEnemyPct || ePct)}%`;
 
+    const postureRow = document.getElementById('enemy-posture-row');
+    if (postureRow) {
+      const pips = Array.from({ length: battle.maxPosture }).map((_, i) =>
+        `<span class="posture-pip ${i < battle.posture ? 'lit' : 'broken'}"></span>`
+      ).join('');
+      postureRow.innerHTML = `<span class="posture-lbl">${battle.breakStunned ? '💥' : '🛡'}</span><span class="posture-pips">${pips}</span>`;
+    }
+
+    const atbLbl = document.getElementById('enemy-atb-lbl');
+    if (atbLbl) atbLbl.textContent = isFrozen ? '❄' : battle.breakStunned ? '💫' : isClash ? '⚔' : 'ATB';
+    const atbFill = document.getElementById('enemy-atb-fill');
+    if (atbFill) {
+      atbFill.style.width = `${isClash ? 100 : battle.enemyAtb.toFixed(1)}%`;
+      atbFill.className = `atb-fill ${isFrozen ? 'frozen' : isClash || battle.enemyAtb >= 74 ? 'hot' : ''}`;
+    }
+
+    const eStatus = document.getElementById('enemy-status');
+    if (eStatus) {
+      const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
+      const weakTag = weakInfo ? `<span class="fh-tag weak-tag">Débil ${weakInfo.icon}</span>` : '';
+      eStatus.innerHTML = `${weakTag}${battle.phase2Active ? '<span class="fh-tag phase2">F2</span>' : ''}<span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
+    }
+
+    // Player HUD
     const pHpTxt = document.getElementById('player-hp-txt');
     if (pHpTxt) pHpTxt.textContent = `${battle.playerHp}/${battle.playerMaxHp}`;
     const pFill = document.getElementById('player-hp-fill');
@@ -2847,28 +3113,10 @@
     const pTrail = document.getElementById('player-hp-trail');
     if (pTrail) pTrail.style.width = `${Math.max(pPct, battle.prevPlayerPct || pPct)}%`;
 
-    const atbLbl = document.getElementById('enemy-atb-lbl');
-    if (atbLbl) atbLbl.textContent = isFrozen ? '❄' : isDanger ? '!' : 'ATB';
-    const atbFill = document.getElementById('enemy-atb-fill');
-    if (atbFill) {
-      atbFill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
-      atbFill.className = `atb-fill ${isFrozen ? 'frozen' : battle.enemyAtb >= 70 ? 'hot' : ''}`;
-    }
-
-    // Enemy Status + Intent Pill
-    const eStatus = document.getElementById('enemy-status');
-    if (eStatus) {
-      const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
-      const intentCls = battle.bossCharge >= 2 ? 'intent-pill special' : 'intent-pill';
-      const intentTxt = battle.bossCharge >= 2 ? '💥 ESP' : (ch && ch.kind === 'trap' ? '⚡ TONO' : '⚔ ATQ');
-      eStatus.innerHTML = `${gym.shield ? `<span class="fh-tag shield">🛡</span>` : ''}${battle.phase2Active ? `<span class="fh-tag phase2">F2</span>` : ''}<span class="fh-tag ${intentCls}">${intentTxt}</span><span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
-    }
-
-    // Player Overdrive bar OR clickable ¡DESATAR! button
     const odWrap = document.getElementById('player-od-wrap');
     if (odWrap) {
-      if (battle.overdriveReady && !battle.finished) {
-        odWrap.innerHTML = `<button type="button" class="od-btn-ready" id="btn-unleash-dragon">🐉 ¡DESATAR DRAGÓN!</button>`;
+      if (battle.overdriveReady && !battle.finished && !isClash) {
+        odWrap.innerHTML = '<button type="button" class="od-btn-ready" id="btn-unleash-dragon">🐉 ¡DESATAR DRAGÓN!</button>';
         const ub = document.getElementById('btn-unleash-dragon');
         if (ub) ub.onclick = unleashDragonOverdrive;
       } else {
@@ -2878,24 +3126,14 @@
 
     const pStatus = document.getElementById('player-status');
     if (pStatus) {
-      pStatus.innerHTML = `<span class="fh-tag">⚡ ${battle.focus}/${battle.maxFocus}</span>${isDragon ? `<span class="fh-tag streak">🐉 ×1.8</span>` : battle.streak >= 2 ? `<span class="fh-tag streak">🔥 ×${(1 + Math.min(0.6, battle.streak * 0.12)).toFixed(1)}</span>` : ''}`;
+      pStatus.innerHTML = `<span class="fh-tag">⚡ ${battle.energy}/${battle.turnEnergyStart}</span>${battle.guardActive ? '<span class="fh-tag guard-tag">🛡 GUARDIA</span>' : ''}${isDragon ? '<span class="fh-tag streak">🐉 ×1.5</span>' : ''}`;
     }
 
-    // Transient FX overlay (keeps arena untouched)
+    // Transient FX overlay
     const fxOv = document.getElementById('battle-fx-overlay');
     if (fxOv) {
       fxOv.innerHTML = `${renderVfxSvg(battle.vfxType)}${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}`;
     }
-
-    // Clear one-shot animation flags after patching
-    battle.enemyHit = false;
-    battle.playerHit = false;
-    battle.arenaShake = false;
-    battle.hitstopFlash = false;
-    battle.parryFlash = false;
-    battle.playerLunge = false;
-    battle.enemyLunge = false;
-    battle.shieldCracking = false;
 
     const promptSlot = document.getElementById('battle-prompt-slot');
     const traySlot = document.getElementById('battle-tray-slot');
@@ -2912,12 +3150,19 @@
       }).join('')}
     </div>`;
 
+    if (battle.phase === 'ko_seq' && !battle.finished) {
+      promptSlot.innerHTML = '';
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = '';
+      return;
+    }
+
     if (battle.choosingBlessing) {
       promptSlot.innerHTML = '';
       traySlot.innerHTML = '';
       handSlot.innerHTML = `<div class="feedback-card ok" style="text-align:center;padding:14px">
         <h3 style="margin:2px 0 4px;font-family:var(--font-display);font-size:18px;color:#0e3328">✨ Elige una Bendición del Dragón</h3>
-        <p style="margin:0 0 8px;font-size:11.5px;color:#3c544a">Oleada ${battle.wave} completada. ¡Prepárate para la siguiente!</p>
+        <p style="margin:0 0 8px;font-size:11.5px;color:#3c544a">Oleada ${battle.wave} completada.</p>
         <div class="blessing-grid">
           ${battle.blessingChoices.map((b) => `<button type="button" class="blessing-card" data-pick-blessing="${esc(b.id)}">
             <span class="blessing-ico">${b.icon}</span>
@@ -2935,6 +3180,8 @@
           else if (bid === 'b_gold') battle.endlessBlessings.goldMult += 0.5;
           else if (bid === 'b_items') { state.items.chili = (state.items.chili || 0) + 1; state.items.freeze = (state.items.freeze || 0) + 1; }
           else if (bid === 'b_od') battle.endlessBlessings.odMult += 0.5;
+          else if (bid === 'b_energy') battle.endlessBlessings.extraEnergy = (battle.endlessBlessings.extraEnergy || 0) + 1;
+          else if (bid === 'b_parry') battle.endlessBlessings.clashAddSec = (battle.endlessBlessings.clashAddSec || 0) + 0.6;
           playSfx('fusionReady');
           advanceEndlessWave();
         };
@@ -2942,31 +3189,61 @@
       return;
     }
 
+    // Build top 3 Key Hits summary for win/lose screens
+    const keyHitsHtml = (() => {
+      const sorted = [...(battle.turnLog || [])].sort((a, b) => Number(b.missed) - Number(a.missed)).slice(0, 3);
+      if (!sorted.length) return '';
+      return `<div class="key-hits-wrap">
+        <div class="key-hits-title">🎧 Golpes clave del duelo</div>
+        <div class="key-hits-row">
+          ${sorted.map((kh, idx) => `<button type="button" class="key-hit-chip ${kh.missed ? 'missed' : ''}" data-kh-idx="${idx}">
+            ${kh.tone ? renderMiniToneSvg(kh.tone) : ''}
+            <span class="kh-vi">${esc(kh.vi)}</span>
+            <span class="kh-es">${esc(kh.es || '')}</span>
+          </button>`).join('')}
+        </div>
+      </div>`;
+    })();
+
+    const bindKeyHits = () => {
+      const sorted = [...(battle.turnLog || [])].sort((a, b) => Number(b.missed) - Number(a.missed)).slice(0, 3);
+      handSlot.querySelectorAll('[data-kh-idx]').forEach((btn) => {
+        btn.onclick = () => {
+          const item = sorted[Number(btn.dataset.khIdx)];
+          if (item && item.audio) playNeuralAudio(item.audio, 0.9, btn, item.vi);
+        };
+      });
+    };
+
     if (battle.finished === 'win') {
       const rw = battle.winRewards;
       const drops = battle.drops || [];
       promptSlot.innerHTML = '';
       traySlot.innerHTML = '';
       handSlot.innerHTML = `<div class="feedback-card ok" style="text-align:center;padding:12px">
-        <div class="victory-stars">
-          ${[1, 2, 3].map((s) => `<span class="v-star ${s <= rw.stars ? 'lit' : ''}" style="animation-delay:${s * 160}ms">★</span>`).join('')}
+        <div class="victory-rank-row">
+          <div class="rank-badge rank-${rw.rank || 'A'}">${esc(rw.rank || 'A')}</div>
+          <div class="victory-stars">
+            ${[1, 2, 3].map((s) => `<span class="v-star ${s <= rw.stars ? 'lit' : ''}" style="animation-delay:${s * 160}ms">★</span>`).join('')}
+          </div>
         </div>
         <h3 style="margin:2px 0;font-family:var(--font-display);font-size:18px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
-        <p style="margin:2px 0 6px;font-size:11.5px;color:#3c544a">${rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `¡Repaso! (${rw.wins} vict. en ${esc(gym.city)})`}</p>
-        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">
+        <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`}</p>
+        <div style="display:flex;justify-content:center;gap:5px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">+${rw.w} ✦</span>
           <span class="chip chip-jade">+${rw.d} ₫</span>
           <span class="chip">+${rw.e} ◈</span>
         </div>
-        ${battle.firstTimeWin && !battle.chestOpened ? `<button type="button" class="chest-btn" id="btn-first-chest">🎁 Abrir Cofre 1.ª Victoria</button>` : ''}
-        ${drops.length ? `<div class="drop-list">
-          ${drops.map((dr) => `<span class="chip ${dr.isNew ? 'chip-gold' : 'chip-jade'}">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}
-        </div>` : ''}
-        <div style="display:flex;gap:8px;justify-content:center;margin-top:6px">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">Volver al Mapa</button>
-          <button type="button" class="btn btn-arcade btn-sm" id="btn-battle-packs">Ir a Tienda</button>
+        ${battle.firstTimeWin && !battle.chestOpened ? '<button type="button" class="chest-btn" id="btn-first-chest">🎁 Abrir Cofre 1.ª Victoria</button>' : ''}
+        ${drops.length ? `<div class="drop-list">${drops.map((dr) => `<span class="chip ${dr.isNew ? 'chip-gold' : 'chip-jade'}">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}</div>` : ''}
+        ${keyHitsHtml}
+        <div style="display:flex;gap:6px;justify-content:center;margin-top:8px">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">Mapa</button>
+          <button type="button" class="btn btn-gold btn-sm" id="btn-battle-retry">↻ Revancha</button>
+          <button type="button" class="btn btn-arcade btn-sm" id="btn-battle-packs">Tienda</button>
         </div>
       </div>`;
+      bindKeyHits();
       const chestBtn = document.getElementById('btn-first-chest');
       if (chestBtn) {
         chestBtn.onclick = () => {
@@ -2984,6 +3261,7 @@
         };
       }
       document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
       document.getElementById('btn-battle-packs').onclick = () => { stopBattleTicker(); battle = null; setTab('packs'); };
       return;
     }
@@ -2993,128 +3271,141 @@
       const drops = battle.drops || [];
       promptSlot.innerHTML = '';
       traySlot.innerHTML = '';
-      handSlot.innerHTML = `<div class="feedback-card bad" style="text-align:center;padding:14px">
+      handSlot.innerHTML = `<div class="feedback-card bad" style="text-align:center;padding:12px">
         <h3 style="margin:3px 0;font-family:var(--font-display);font-size:19px;color:#96231a">${battle.mode === 'endless' ? `Fin del Torneo · Oleada ${battle.wave}` : `Derrota en ${esc(gym.city)}`}</h3>
-        <p style="margin:3px 0 8px;font-size:12px;color:#553532">Fusiona copias, usa potenciadores o prueba el ¡PARRY! cuando el ATB esté en rojo.</p>
-        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:8px;flex-wrap:wrap">
+        <p style="margin:2px 0 6px;font-size:11.5px;color:#553532">Usa 🛡 Guardia antes de un Choque para frenar el rayo rival.</p>
+        <div style="display:flex;justify-content:center;gap:6px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">Consuelo: +${lr.w} ✦</span>
           <span class="chip chip-jade">+${lr.d} ₫</span>
         </div>
         ${drops.length ? `<div class="drop-list">${drops.map((dr) => `<span class="chip chip-jade">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}</div>` : ''}
-        <div style="display:flex;gap:8px;justify-content:center">
+        ${keyHitsHtml}
+        <div style="display:flex;gap:8px;justify-content:center;margin-top:8px">
           <button type="button" class="btn btn-soft btn-sm" id="btn-battle-exit">Mapa</button>
-          <button type="button" class="btn btn-crimson btn-sm" id="btn-battle-retry">Reintentar</button>
+          <button type="button" class="btn btn-crimson btn-sm" id="btn-battle-retry">↻ Reintentar</button>
         </div>
       </div>`;
+      bindKeyHits();
       document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
       document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
       return;
     }
 
-    if (battle.awaitingNext && battle.feedback) {
-      const fb = battle.feedback;
-      promptSlot.innerHTML = '';
-      traySlot.innerHTML = '';
-      handSlot.innerHTML = `<div class="feedback-card ${fb.ok ? 'ok' : 'bad'}" style="padding:11px">
-        <div class="fb-head">
-          <span class="fb-title">${esc(fb.title)}</span>
-          <span class="chip">T${battle.turn}</span>
+    // ---- PHASE 2: REAL-TIME BEAM CLASH ----
+    if (isClash && battle.clash) {
+      const cl = battle.clash;
+
+      if (battle.clashFeedback) {
+        const cf = battle.clashFeedback;
+        promptSlot.innerHTML = `<div class="prompt-card clash-alert">
+          <div class="prompt-header">
+            <span class="prompt-type-lbl">💥 ${cf.timedOut ? '¡Muy lento!' : 'Contraste Tonal'} · -${cf.dmgTaken} HP</span>
+            <span class="chip">T${battle.turn}</span>
+          </div>
+          <p class="prompt-target">Era: <strong>${esc(cf.correctLabel)}</strong> ${cf.correctEs ? `(${esc(cf.correctEs)})` : ''}</p>
+        </div>`;
+        traySlot.innerHTML = '';
+        handSlot.innerHTML = `<div class="clash-compare-card">
+          <div class="trap-compare-row">
+            ${cf.options.map((op, i) => `<button type="button" class="trap-compare-btn ${i === cf.answerIdx ? 'correct' : ''}" data-cmp-audio="${esc(op.audio)}" data-cmp-txt="${esc(op.label)}">
+              ${renderMiniToneSvg(op.tone)}
+              <span>🔊 ${esc(op.label)}</span>
+            </button>`).join('')}
+          </div>
+          <button type="button" class="btn btn-arcade btn-block" id="btn-clash-continue">¡Contraatacar! →</button>
+        </div>`;
+        handSlot.querySelectorAll('[data-cmp-audio]').forEach((b) => {
+          b.onclick = () => playNeuralAudio(b.dataset.cmpAudio, 0.88, b, b.dataset.cmpTxt);
+        });
+        document.getElementById('btn-clash-continue').onclick = () => startNewPlayerAssault();
+        return;
+      }
+
+      promptSlot.innerHTML = `<div class="prompt-card clash-alert">
+        <div class="prompt-header">
+          <span class="prompt-type-lbl">⚔ CHOQUE ${cl.totalSteps > 1 ? `(${cl.step}/${cl.totalSteps}) · ` : ''}${cl.kind === 'trap' ? 'TONOS' : 'OÍDO'}</span>
+          <div class="prompt-inline-audio">
+            <button type="button" class="audio-btn" id="btn-clash-replay" ${cl.replayUsed ? 'disabled' : ''}>${cl.replayUsed ? '↺ Usado' : '▶ +1.2s'}</button>
+          </div>
         </div>
-        <div class="fb-vi">${esc(fb.vi)}</div>
-        <div class="fb-detail"><strong>Literal:</strong> ${esc(fb.literal)}</div>
-        <div class="fb-detail"><strong>Hablado:</strong> ${esc(fb.spoken)}</div>
-        ${fb.phonetic ? `<div class="fb-detail"><strong>Pronunciación:</strong> ${esc(fb.phonetic)}</div>` : ''}
-        ${fb.trapOptions ? `<div class="trap-compare-row">
-          ${fb.trapOptions.map((op, i) => `<button type="button" class="trap-compare-btn ${i === fb.answerIdx ? 'correct' : ''}" data-cmp-audio="${esc(op.audio)}" data-cmp-txt="${esc(op.vi)}">🔊 ${esc(op.vi)}</button>`).join('')}
-        </div>` : ''}
-        ${fb.audio ? `<div class="audio-row" style="margin:6px 0 8px">
-          <button type="button" class="audio-btn" id="btn-fb-audio">▶ Normal (1.0x)</button>
-          <button type="button" class="audio-btn slow" id="btn-fb-slow">🐢 Lento (0.72x)</button>
-        </div>` : ''}
-        <button type="button" class="btn btn-arcade btn-block" id="btn-next-turn">${fb.ok ? 'Siguiente turno →' : '¡Entendido! →'}</button>
+        <div class="clash-meter"><div class="clash-meter-fill" id="clash-meter-fill" style="width:100%"></div></div>
+        <p class="prompt-target">${esc(cl.prompt)}</p>
       </div>`;
-      const fa = document.getElementById('btn-fb-audio');
-      const fs = document.getElementById('btn-fb-slow');
-      if (fa && fb.audio) fa.onclick = () => playNeuralAudio(fb.audio, 1.0, fa, fb.vi);
-      if (fs && fb.audio) fs.onclick = () => playNeuralAudio(fb.audio, 0.72, fs, fb.vi);
-      handSlot.querySelectorAll('[data-cmp-audio]').forEach((b) => {
-        b.onclick = () => playNeuralAudio(b.dataset.cmpAudio, 0.88, b, b.dataset.cmpTxt);
+      traySlot.innerHTML = '';
+      handSlot.innerHTML = `<div class="clash-grid">
+        ${cl.options.map((opt, i) => `
+          <button type="button" class="clash-pad" data-clash-idx="${i}">
+            ${renderMiniToneSvg(opt.tone)}
+            <span class="clash-pad-vi">${esc(opt.label)}</span>
+            <span class="clash-pad-sub">${esc(opt.sub || '')}</span>
+          </button>
+        `).join('')}
+      </div>`;
+
+      const rb = document.getElementById('btn-clash-replay');
+      if (rb) {
+        rb.onclick = () => {
+          if (cl.replayUsed) return;
+          cl.replayUsed = true;
+          cl.pausedUntil = Date.now() + 1200;
+          cl.startedAt += 1200;
+          playNeuralAudio(cl.audio, 0.92, rb, cl.fallbackVi);
+          rb.disabled = true;
+          rb.textContent = '↺ Usado';
+        };
+      }
+      handSlot.querySelectorAll('[data-clash-idx]').forEach((btn) => {
+        btn.onclick = () => resolveClashChoice(Number(btn.dataset.clashIdx));
       });
-      document.getElementById('btn-next-turn').onclick = () => {
-        playSfx('cardPick');
-        battle.awaitingNext = false;
-        battle.turn += 1;
-        rollChallenge(false);
-        patchBattleUI();
-      };
       return;
     }
 
-    // Active Turn Prompt
-    let promptLabel = '';
-    let promptText = '';
+    // ---- PHASE 1: TACTICAL PLAYER ASSAULT (6 Cards, Free Fusion, Guard, Redraw) ----
+    const m = battle.mission;
+    let promptLabel = `⚔ ASALTO · T${battle.turn}`;
+    let promptText = 'Elige tus cartas o arma una frase libre';
     let promptAudio = '';
     let promptFallback = '';
-
-    if (ch.kind === 'trap') {
-      promptLabel = `🎧 Trampa · T${battle.turn}`;
-      promptText = ch.trap.prompt;
-      promptAudio = ch.answer.audio;
-      promptFallback = ch.answer.vi;
-    } else if (ch.kind === 'recipe') {
-      promptLabel = ch.audioOnly ? `🎧 Escucha (${ch.recipe.cards.length}) · T${battle.turn}` : `✨ Fusiona ${ch.recipe.cards.length} cartas · T${battle.turn}`;
-      promptText = ch.audioOnly ? 'Escucha la frase y ármala en orden:' : `¿Cómo se dice: «${ch.recipe.spoken}»?`;
-      promptAudio = ch.recipe.audio;
-      promptFallback = ch.recipe.vi;
-    } else {
-      promptLabel = ch.audioOnly ? `🎧 Escucha · T${battle.turn}` : `📜 Traduce · T${battle.turn}`;
-      promptText = ch.audioOnly ? 'Escucha y toca la carta correcta (2 toques = atacar):' : `Elige: «${ch.card.spoken}»`;
-      promptAudio = ch.card.audio;
-      promptFallback = ch.card.vi;
+    if (m && m.kind === 'recipe' && m.recipe) {
+      promptLabel = m.audioOnly ? `🎧 OBJETIVO (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
+      promptText = m.audioOnly ? 'Escucha y arma la frase (o juega libre):' : `«${m.recipe.spoken}»`;
+      promptAudio = m.recipe.audio;
+      promptFallback = m.recipe.vi;
+    } else if (m && m.kind === 'word' && m.card) {
+      promptLabel = m.audioOnly ? '🎧 OBJETIVO · ×1.6' : '📜 OBJETIVO · ×1.6';
+      promptText = m.audioOnly ? 'Escucha la carta débil (o ataca libre):' : `Golpea con «${m.card.spoken}»`;
+      promptAudio = m.card.audio;
+      promptFallback = m.card.vi;
     }
 
     promptSlot.innerHTML = `<div class="prompt-card">
       <div class="prompt-header">
         <span class="prompt-type-lbl">${promptLabel}</span>
         <div class="prompt-inline-audio">
-          <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
-          <button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Reproducir lento (0.72x)">🐢</button>
+          ${promptAudio ? '<button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button><button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Lento 0.72x">🐢</button>' : ''}
         </div>
       </div>
-      <p class="prompt-target ${ch.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
+      <p class="prompt-target ${m && m.audioOnly ? 'masked' : ''}">${esc(promptText)}</p>
     </div>`;
-
     const pa = document.getElementById('btn-prompt-audio');
     const ps = document.getElementById('btn-prompt-slow');
-    if (pa) pa.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 1.0, pa, promptFallback); };
-    if (ps) ps.onclick = () => { pauseAtbBrief(2800); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
+    if (pa && promptAudio) pa.onclick = () => { pauseAtbBrief(2500); playNeuralAudio(promptAudio, 1.0, pa, promptFallback); };
+    if (ps && promptAudio) ps.onclick = () => { pauseAtbBrief(2500); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
 
-    if (ch.kind === 'trap') {
-      traySlot.innerHTML = `<div class="fusion-tray" style="padding:4px 6px">${itemBeltHtml}</div>`;
-      handSlot.innerHTML = `<div class="trap-grid">
-        ${ch.trap.options.map((opt, i) => `
-          <button type="button" class="trap-btn" data-trap-idx="${i}">
-            <span class="trap-vi">${esc(opt.vi)}</span>
-            <span class="trap-tone">${DATA.TONES[opt.tone].mark} · ${DATA.TONES[opt.tone].name}</span>
-          </button>
-        `).join('')}
-      </div>`;
-      traySlot.querySelectorAll('[data-use-item]').forEach((btn) => { btn.onclick = () => useBattleItem(btn.dataset.useItem); });
-      handSlot.querySelectorAll('[data-trap-idx]').forEach((btn) => { btn.onclick = () => submitTrapChoice(Number(btn.dataset.trapIdx)); });
-      return;
-    }
-
-    const slotCount = ch.kind === 'recipe' ? ch.recipe.cards.length : 1;
-    const matched = ch.kind === 'recipe' ? findExactRecipe(battle.slots) : null;
-    const useHintFocus = gym.hideHints && !battle.hintRevealed;
+    const matched = battle.slots.length >= 2 ? findExactRecipe(battle.slots) : null;
+    const resTone = battle.slots.length >= 1 ? computeToneSynergy(battle.slots) : null;
+    const energyOrbs = Array.from({ length: Math.max(battle.turnEnergyStart, battle.energy) }).map((_, i) =>
+      `<span class="e-orb ${i < battle.energy ? 'lit' : ''}">⚡</span>`
+    ).join('');
+    const maxSlots = 4;
 
     traySlot.innerHTML = `<div class="fusion-tray ${matched ? 'fusion-ready' : ''}">
       <div class="tray-head">
-        <span>${matched ? `🔥 ¡Fusión: ${esc(matched.vi)} (${matched.powerMult}×)!` : battle.chiliActive ? '🔥 Chile ×2 armado' : ch.kind === 'word' ? 'Toca 2 veces para golpe rápido' : 'Combinación en orden'}</span>
-        <span>⚡ ${battle.focus}/${battle.maxFocus}</span>
+        <span class="tray-status-txt">${matched ? `🔥 ${esc(matched.vi)} (${matched.powerMult}×)` : resTone ? `✨ Res. ${DATA.TONES[resTone].name} ×1.25` : battle.chiliActive ? '🔥 Chile ×2 armado' : 'Libre o Fusión (2–4)'}</span>
+        <span class="energy-orbs">${energyOrbs}</span>
       </div>
-      <div class="tray-slots" style="grid-template-columns:repeat(${slotCount},1fr)">
-        ${Array.from({ length: slotCount }).map((_, idx) => {
+      <div class="tray-slots" style="grid-template-columns:repeat(${maxSlots},1fr)">
+        ${Array.from({ length: maxSlots }).map((_, idx) => {
           const cid = battle.slots[idx];
           if (cid) {
             return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : ''}" data-remove-slot="${idx}">${esc(CARDS_MAP[cid].vi)}</button>`;
@@ -3122,17 +3413,18 @@
           return `<div class="tray-slot">${idx + 1}</div>`;
         }).join('')}
       </div>
-      <div class="tray-actions">
-        <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length ? '' : 'disabled'}>${matched ? '🔥 ¡Fusión!' : '⚔ Atacar'}</button>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-clear-slots">Limpiar</button>
-        <button type="button" class="btn btn-soft btn-sm" id="btn-focus-skill" title="${useHintFocus ? 'Revela pistas por 1 ⚡' : 'Foco: elimina 2 cartas falsas y frena ATB 2.5s'}">${useHintFocus ? '💡 1⚡' : '✨ 2⚡'}</button>
+      <div class="tray-actions tactical-actions">
+        <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length && !battle.busyAction ? '' : 'disabled'}>${matched ? '🔥 Fusión' : '⚔ Atacar'}</button>
+        <button type="button" class="btn ${battle.guardActive ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-guard" ${battle.guardActive || battle.energy < 1 || battle.busyAction ? 'disabled' : ''}>🛡 ${battle.guardActive ? 'ON' : '1⚡'}</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-redraw" ${(!battle.dragonTurns && battle.energy < 1) || battle.busyAction ? 'disabled' : ''}>🔄 ${battle.dragonTurns ? '0' : '1⚡'}</button>
+        <button type="button" class="btn btn-soft btn-sm" id="btn-end-turn" ${battle.busyAction ? 'disabled' : ''}>Fin →</button>
       </div>
       ${itemBeltHtml}
     </div>`;
 
     const isFreshDeal = handSlot.dataset.dealKey !== String(battle.dealKey);
     handSlot.dataset.dealKey = String(battle.dealKey);
-    handSlot.innerHTML = `<div class="hand-grid">
+    handSlot.innerHTML = `<div class="hand-grid tactical-6">
       ${battle.hand.map((cid, i) => {
         const card = CARDS_MAP[cid];
         const selectedIdx = battle.slots.indexOf(cid);
@@ -3141,7 +3433,7 @@
           hideHint: hideHints,
           inBattle: true,
           lanternHighlight: battle.lanternTargetId === cid,
-          weakHit: card.type === gym.weakType,
+          weakHit: card.type === activeWeak,
           eliminated: battle.eliminatedIds.includes(cid),
           dealIdx: isFreshDeal ? i : null,
         });
@@ -3149,30 +3441,9 @@
     </div>`;
 
     document.getElementById('btn-attack').onclick = submitBattleAttack;
-    document.getElementById('btn-clear-slots').onclick = () => { playSfx('cardRemove'); battle.slots = []; patchBattleUI(); };
-    document.getElementById('btn-focus-skill').onclick = () => {
-      if (useHintFocus) {
-        if (battle.focus < 1) { toast('Necesitas 1 ⚡.'); return; }
-        battle.focus -= 1;
-        battle.hintRevealed = true;
-        playSfx('coin');
-        toast('💡 Pistas reveladas para este turno.');
-      } else {
-        if (battle.focus < 2) { toast('Necesitas 2 ⚡ para Foco.'); return; }
-        const needed = ch.kind === 'recipe' ? ch.recipe.cards : [ch.card.id];
-        const wrong = battle.hand.filter((id) => !needed.includes(id) && !battle.eliminatedIds.includes(id) && !battle.slots.includes(id));
-        if (!wrong.length) { toast('Ya no hay distractores por descartar.'); return; }
-        battle.focus -= 2;
-        for (let i = 0; i < Math.min(2, wrong.length); i++) {
-          const idx = Math.floor(Math.random() * wrong.length);
-          battle.eliminatedIds.push(wrong.splice(idx, 1)[0]);
-        }
-        pauseAtbBrief(2500);
-        playSfx('fusionReady');
-        toast('✨ Foco: 2 cartas falsas descartadas y rival frenado 2.5 s.');
-      }
-      patchBattleUI();
-    };
+    document.getElementById('btn-guard').onclick = useGuardStance;
+    document.getElementById('btn-redraw').onclick = redrawTacticalHand;
+    document.getElementById('btn-end-turn').onclick = endPlayerAssault;
 
     traySlot.querySelectorAll('[data-use-item]').forEach((btn) => { btn.onclick = () => useBattleItem(btn.dataset.useItem); });
     traySlot.querySelectorAll('[data-remove-slot]').forEach((btn) => {
@@ -3181,22 +3452,22 @@
 
     handSlot.querySelectorAll('.hand-grid [data-card-id]').forEach((btn) => {
       btn.onclick = () => {
-        if (battle.comboRibbon) return;
+        if (battle.busyAction || battle.phase !== 'player') return;
         const cid = btn.dataset.cardId;
-        const maxLen = ch.kind === 'recipe' ? ch.recipe.cards.length : 1;
         const existingIdx = battle.slots.indexOf(cid);
         if (existingIdx >= 0) {
-          if (ch.kind === 'word') {
+          // Double tap single card fires immediately!
+          if (battle.slots.length === 1) {
             submitBattleAttack();
             return;
           }
           battle.slots.splice(existingIdx, 1);
           playSfx('cardRemove');
           patchBattleUI();
-        } else if (battle.slots.length < maxLen) {
+        } else if (battle.slots.length < maxSlots) {
           flyCardGhost(btn, battle.slots.length);
           battle.slots.push(cid);
-          const matchedNow = ch.kind === 'recipe' ? findExactRecipe(battle.slots) : null;
+          const matchedNow = findExactRecipe(battle.slots);
           if (matchedNow) playSfx('fusionReady');
           else playComboSfx('pick', battle.slots.length - 1);
           haptic(10);
@@ -3204,14 +3475,329 @@
           if (card) playNeuralAudio(card.audio, 1.0, null, card.vi);
           patchBattleUI();
         } else {
-          btn.classList.remove('card-reject-shake');
-          void btn.offsetWidth;
-          btn.classList.add('card-reject-shake');
+          FX.animateEl(btn, [{ transform: 'translateX(-4px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' }], { duration: 160 });
           haptic(18);
-          toast(`Máximo ${maxLen} carta${maxLen > 1 ? 's' : ''} en este reto.`);
+          toast('Máximo 4 cartas por frase.');
         }
       };
     });
+  }
+
+  // ---------------- FREE-TO-PLAY GACHA, DAILY PULL, HEROES & CUSTOMIZATIONS ----------------
+  function getEquippedHero() {
+    const id = state.gacha && state.gacha.equippedHero;
+    return (id && HEROES_MAP[id]) || DATA.HEROES[0];
+  }
+
+  function getEquippedTitleName() {
+    const tid = state.gacha && state.gacha.equippedTitle;
+    if (!tid || tid === 'title_default') return '';
+    const t = COSMETICS_MAP[tid];
+    return t ? t.name : '';
+  }
+
+  function getHeroBonuses() {
+    const hero = getEquippedHero();
+    const lvl = Math.max(1, Math.min(5, (state.gacha && state.gacha.heroes[hero.id]) || 1));
+    const b = hero.bonusBase || {};
+    const p = hero.bonusPerLvl || {};
+    const extraLvl = lvl - 1;
+    return {
+      hpMult: 1 + (b.hpPct || 0) + (p.hpPct || 0) * extraLvl,
+      atkMult: 1 + (b.atkPct || 0) + (p.atkPct || 0) * extraLvl,
+      fusionMult: 1 + (b.fusionPct || 0) + (p.fusionPct || 0) * extraLvl,
+      coinMult: 1 + (b.coinPct || 0) + (p.coinPct || 0) * extraLvl,
+      clashAddSec: (b.clashAddSec || 0) + (p.clashAddSec || 0) * extraLvl,
+      odMult: 1 + (b.odPct || 0) + (p.odPct || 0) * extraLvl,
+      resonanceMult: 1 + (b.resonancePct || 0) + (p.resonancePct || 0) * extraLvl,
+      parryPostureBonus: b.parryPostureBonus || 0,
+      startBonusEnergy: b.startBonusEnergy || 0,
+    };
+  }
+
+  function hasDailyGacha() {
+    return !state.gacha || state.gacha.lastFreeDate !== todayKey();
+  }
+
+  function upgradeHero(heroId) {
+    const hero = HEROES_MAP[heroId];
+    if (!hero || !state.gacha.heroes[heroId]) return false;
+    const lvl = state.gacha.heroes[heroId];
+    if (lvl >= 5) { toast('¡Este personaje ya está al nivel máximo (Nv.5)!'); return false; }
+    const shards = state.gacha.heroShards[heroId] || 0;
+    const essCost = 30 * lvl;
+    if (shards >= 1) {
+      state.gacha.heroShards[heroId] = shards - 1;
+      toast(`⬆ ¡${hero.name} subió a Nv.${lvl + 1} usando 1 fragmento!`);
+    } else if (state.essence >= essCost) {
+      state.essence -= essCost;
+      toast(`⬆ ¡${hero.name} subió a Nv.${lvl + 1}! (-${essCost} ◈)`);
+    } else {
+      toast(`Necesitas 1 fragmento de ${hero.name} o ${essCost} ◈.`);
+      return false;
+    }
+    state.gacha.heroes[heroId] = lvl + 1;
+    playSfx('starPop');
+    FX.confetti(28);
+    persist();
+    updateHud();
+    return true;
+  }
+
+  function rarityLabel(r) {
+    if (r === 'legendary') return { name: 'Legendario', stars: '★★★★', color: '#d9a534' };
+    if (r === 'epic') return { name: 'Épico', stars: '★★★', color: '#9e3e5d' };
+    if (r === 'rare') return { name: 'Raro', stars: '★★', color: '#21737d' };
+    return { name: 'Común', stars: '★', color: '#6b6355' };
+  }
+
+  function rollGachaOnce(forceEpicPlus = false) {
+    const cfg = DATA.GACHA_CONFIG;
+    state.gacha.pity = (state.gacha.pity || 0) + 1;
+    state.gacha.totalPulls = (state.gacha.totalPulls || 0) + 1;
+
+    let rarity = 'rare';
+    if (state.gacha.pity >= cfg.pityMax) {
+      rarity = 'legendary';
+    } else {
+      const r = Math.random();
+      if (r < cfg.rates.legendary) rarity = 'legendary';
+      else if (r < cfg.rates.legendary + cfg.rates.epic) rarity = 'epic';
+      else rarity = forceEpicPlus ? 'epic' : 'rare';
+    }
+    if (rarity === 'legendary') state.gacha.pity = 0;
+
+    const heroPool = DATA.HEROES.filter((h) => !h.starter && h.rarity === rarity);
+    const cosPool = DATA.COSMETICS.filter((c) => !c.starter && c.rarity === rarity);
+    const pickHero = heroPool.length > 0 && (cosPool.length === 0 || Math.random() < 0.45);
+
+    if (pickHero) {
+      const h = heroPool[Math.floor(Math.random() * heroPool.length)];
+      const isNew = !state.gacha.heroes[h.id];
+      if (isNew) state.gacha.heroes[h.id] = 1;
+      else state.gacha.heroShards[h.id] = (state.gacha.heroShards[h.id] || 0) + 1;
+      return { kind: 'hero', id: h.id, name: h.name, sub: h.title, portrait: h.portrait, rarity, isNew, dupText: '+1 Fragmento' };
+    }
+
+    const pool = cosPool.length ? cosPool : DATA.COSMETICS.filter((x) => !x.starter);
+    const c = pool[Math.floor(Math.random() * pool.length)];
+    const isNew = !state.gacha.cosmetics.includes(c.id);
+    const dupEss = rarity === 'legendary' ? 90 : rarity === 'epic' ? 50 : 25;
+    if (isNew) state.gacha.cosmetics.push(c.id);
+    else state.essence += dupEss;
+    return {
+      kind: 'cosmetic', cosKind: c.kind, id: c.id, name: c.name,
+      sub: c.kind === 'aura' ? 'Aura de Combate' : c.kind === 'skin' ? 'Marco de Carta' : 'Título del Dojo',
+      color: c.color, rarity, isNew, dupText: `+${dupEss} ◈`,
+    };
+  }
+
+  function openGachaModal(initialTab = 'summon', results = null) {
+    let tab = initialTab;
+    const cfg = DATA.GACHA_CONFIG;
+
+    const renderBody = (pullResults = null, animatingRarity = null) => {
+      const freeReady = hasDailyGacha();
+      const pityPct = Math.min(100, Math.round((state.gacha.pity / cfg.pityMax) * 100));
+
+      let content = '';
+      if (animatingRarity) {
+        content = `<div class="gacha-orb-stage">
+          <div class="gacha-orb rarity-${animatingRarity}">
+            <span class="gacha-orb-kanji">龍</span>
+          </div>
+          <div class="gacha-orb-txt">¡Invocando espíritu del Dojo…!</div>
+        </div>`;
+      } else if (tab === 'summon') {
+        content = `<div class="gacha-banner">
+          <div class="gacha-banner-title">Altar del Dragón · 100 % Gratis</div>
+          <div class="gacha-banner-sub">Desbloquea héroes con pasivas y estilos usando tiradas diarias gratis o Đồng (₫).</div>
+          <div class="gacha-rates">Raro ${Math.round(cfg.rates.rare * 100)}% · Épico ${Math.round(cfg.rates.epic * 100)}% · Legendario ${Math.round(cfg.rates.legendary * 100)}%</div>
+          <div class="gacha-pity-wrap">
+            <span>Pity Legendario: <strong>${state.gacha.pity}/${cfg.pityMax}</strong></span>
+            <div class="gacha-pity-bar"><div class="gacha-pity-fill" style="width:${pityPct}%"></div></div>
+          </div>
+        </div>
+
+        <button type="button" class="btn ${freeReady ? 'btn-gold' : 'btn-soft'} btn-block" id="btn-gacha-daily" ${freeReady ? '' : 'disabled'} style="margin-bottom:8px">
+          ${freeReady ? '🎁 Tirada Diaria GRATIS (0 ₫)' : '✓ Diaria cobrada · vuelve mañana'}
+        </button>
+
+        <div class="gacha-pull-row">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-gacha-x1" style="flex:1" ${state.dong >= cfg.singleCost ? '' : 'disabled'}>⛩ Invocar ×1 (${cfg.singleCost} ₫)</button>
+          <button type="button" class="btn btn-arcade btn-sm" id="btn-gacha-x5" style="flex:1" ${state.dong >= cfg.multiCost ? '' : 'disabled'}>✨ ×${cfg.multiCount} (${cfg.multiCost} ₫)</button>
+        </div>
+
+        ${pullResults && pullResults.length ? `<div class="gacha-results-grid">
+          ${pullResults.map((res) => {
+            const rl = rarityLabel(res.rarity);
+            return `<div class="gacha-card rarity-${res.rarity}">
+              <span class="gc-badge ${res.isNew ? 'new' : ''}">${res.isNew ? '¡NUEVO!' : esc(res.dupText)}</span>
+              ${res.kind === 'hero'
+                ? `<img class="gc-img" src="${esc(res.portrait)}" alt="${esc(res.name)}" />`
+                : `<div class="gc-swatch" style="background:${res.color}">${res.cosKind === 'aura' ? '✨' : res.cosKind === 'skin' ? '🃏' : '🏅'}</div>`}
+              <div class="gc-stars" style="color:${rl.color}">${rl.stars}</div>
+              <div class="gc-name">${esc(res.name)}</div>
+              <div class="gc-sub">${esc(res.sub)}</div>
+              ${res.isNew ? `<button type="button" class="btn btn-gold btn-sm gc-equip" data-quick-equip="${res.kind}:${esc(res.id)}">Equipar</button>` : ''}
+            </div>`;
+          }).join('')}
+        </div>` : ''}`;
+      } else if (tab === 'heroes') {
+        content = `<div class="hero-list">
+          ${DATA.HEROES.map((h) => {
+            const owned = !!state.gacha.heroes[h.id];
+            const lvl = state.gacha.heroes[h.id] || 0;
+            const shards = state.gacha.heroShards[h.id] || 0;
+            const eq = state.gacha.equippedHero === h.id;
+            const rl = rarityLabel(h.rarity);
+            const essCost = 30 * Math.max(1, lvl);
+            const canUpg = owned && lvl < 5 && (shards >= 1 || state.essence >= essCost);
+            return `<div class="hero-card ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}">
+              <img class="hero-card-img" src="${esc(h.portrait)}" alt="${esc(h.name)}" />
+              <div class="hero-card-info">
+                <div class="hero-card-head">
+                  <strong>${esc(h.name)}</strong>
+                  <span style="font-size:10px;color:${rl.color};font-weight:800">${rl.stars} ${owned ? `Nv.${lvl}/5` : 'Bloqueado'}</span>
+                </div>
+                <div class="hero-card-sub">${esc(h.title)}</div>
+                <div class="hero-card-passive">${esc(h.passiveDesc)}</div>
+                ${owned ? `<div class="hero-card-actions">
+                  <button type="button" class="btn ${eq ? 'btn-primary' : 'btn-soft'} btn-sm" data-equip-hero="${esc(h.id)}" ${eq ? 'disabled' : ''}>${eq ? '✓ Equipado' : 'Equipar'}</button>
+                  <button type="button" class="btn ${canUpg ? 'btn-gold' : 'btn-soft'} btn-sm" data-upg-hero="${esc(h.id)}" ${canUpg ? '' : 'disabled'}>${lvl >= 5 ? 'MAX' : shards >= 1 ? `⬆ 1 Frag (${shards})` : `⬆ ${essCost} ◈`}</button>
+                </div>` : '<div class="hero-lock-note">Obtenlo gratis en el Altar Gacha.</div>'}
+              </div>
+            </div>`;
+          }).join('')}
+        </div>`;
+      } else {
+        const groups = [
+          { kind: 'aura', title: '✨ Auras de Combate', eqKey: 'equippedAura' },
+          { kind: 'skin', title: '🃏 Marcos de Carta', eqKey: 'equippedSkin' },
+          { kind: 'title', title: '🏅 Títulos del Dojo', eqKey: 'equippedTitle' },
+        ];
+        content = groups.map((gr) => {
+          const items = DATA.COSMETICS.filter((c) => c.kind === gr.kind);
+          return `<div class="cos-section">
+            <h4 class="cos-title">${gr.title}</h4>
+            <div class="cosmetic-grid">
+              ${items.map((c) => {
+                const owned = state.gacha.cosmetics.includes(c.id);
+                const eq = state.gacha[gr.eqKey] === c.id;
+                const rl = rarityLabel(c.rarity);
+                return `<button type="button" class="cosmetic-tile ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}" data-equip-cos="${esc(c.id)}" ${owned ? '' : 'disabled'}>
+                  <span class="cos-dot" style="background:${c.color}"></span>
+                  <span class="cos-name">${esc(c.name)}</span>
+                  <span class="cos-meta" style="color:${rl.color}">${eq ? '✓ En uso' : owned ? rl.stars : '🔒'}</span>
+                </button>`;
+              }).join('')}
+            </div>
+          </div>`;
+        }).join('');
+      }
+
+      openModal(`
+        <div class="modal-head">
+          <h3 class="modal-title">⛩ Altar Gacha &amp; Estilo</h3>
+          <button type="button" class="modal-close" id="btn-close-modal">✕</button>
+        </div>
+        <div class="gacha-tabs">
+          <button type="button" class="gacha-tab ${tab === 'summon' ? 'active' : ''}" data-gtab="summon">⛩ Invocar${freeReady ? ' •' : ''}</button>
+          <button type="button" class="gacha-tab ${tab === 'heroes' ? 'active' : ''}" data-gtab="heroes">🥷 Héroes</button>
+          <button type="button" class="gacha-tab ${tab === 'style' ? 'active' : ''}" data-gtab="style">🎨 Estilo</button>
+        </div>
+        <div class="gacha-body">${content}</div>
+      `);
+
+      document.getElementById('btn-close-modal').onclick = () => { closeModal(); render(); };
+      document.querySelectorAll('[data-gtab]').forEach((b) => {
+        b.onclick = () => { tab = b.dataset.gtab; renderBody(); };
+      });
+
+      const doPull = (count, isFree) => {
+        if (isFree) {
+          if (!hasDailyGacha()) return;
+          state.gacha.lastFreeDate = todayKey();
+        } else {
+          const cost = count === cfg.multiCount ? cfg.multiCost : cfg.singleCost;
+          if (state.dong < cost) { toast('No tienes suficientes Đồng (₫).'); return; }
+          state.dong -= cost;
+          recordQuestProgress('spend', cost);
+        }
+        const rolled = [];
+        for (let i = 0; i < count; i++) {
+          const guarantee = count === cfg.multiCount && i === count - 1 && rolled.every((x) => x.rarity === 'rare');
+          rolled.push(rollGachaOnce(guarantee));
+        }
+        const topRarity = rolled.some((x) => x.rarity === 'legendary') ? 'legendary' : rolled.some((x) => x.rarity === 'epic') ? 'epic' : 'rare';
+        persist();
+        updateHud();
+
+        renderBody(null, topRarity);
+        playSfx('taiko');
+        FX.speedlines({ cx: 0.5, cy: 0.45, color: '#fff8d6', accent: topRarity === 'legendary' ? '#ffd24c' : topRarity === 'epic' ? '#ff4da0' : '#38e6b4', count: 38, dur: 580 });
+
+        setTimeout(() => {
+          if (topRarity === 'legendary') { playSfx('gong'); FX.confetti(64); FX.hitstop(90, 'break', 0.5, 0.4); }
+          else if (topRarity === 'epic') { playSfx('combo'); FX.confetti(34); }
+          else playSfx('starPop');
+          renderBody(rolled, null);
+        }, 640);
+      };
+
+      const dBtn = document.getElementById('btn-gacha-daily');
+      if (dBtn) dBtn.onclick = () => doPull(1, true);
+      const x1Btn = document.getElementById('btn-gacha-x1');
+      if (x1Btn) x1Btn.onclick = () => doPull(1, false);
+      const x5Btn = document.getElementById('btn-gacha-x5');
+      if (x5Btn) x5Btn.onclick = () => doPull(cfg.multiCount, false);
+
+      document.querySelectorAll('[data-quick-equip]').forEach((b) => {
+        b.onclick = () => {
+          const [kind, id] = b.dataset.quickEquip.split(':');
+          if (kind === 'hero') state.gacha.equippedHero = id;
+          else {
+            const c = COSMETICS_MAP[id];
+            if (c) state.gacha[c.kind === 'aura' ? 'equippedAura' : c.kind === 'skin' ? 'equippedSkin' : 'equippedTitle'] = id;
+          }
+          playSfx('coin');
+          persist();
+          updateHud();
+          toast('✨ ¡Equipado!');
+          render();
+          renderBody(pullResults, null);
+        };
+      });
+      document.querySelectorAll('[data-equip-hero]').forEach((b) => {
+        b.onclick = () => {
+          state.gacha.equippedHero = b.dataset.equipHero;
+          playSfx('coin');
+          persist();
+          updateHud();
+          toast(`🥷 ¡Ahora juegas con ${HEROES_MAP[b.dataset.equipHero].name}!`);
+          renderBody();
+        };
+      });
+      document.querySelectorAll('[data-upg-hero]').forEach((b) => {
+        b.onclick = () => {
+          if (upgradeHero(b.dataset.upgHero)) renderBody();
+        };
+      });
+      document.querySelectorAll('[data-equip-cos]').forEach((b) => {
+        b.onclick = () => {
+          const c = COSMETICS_MAP[b.dataset.equipCos];
+          if (!c || !state.gacha.cosmetics.includes(c.id)) return;
+          state.gacha[c.kind === 'aura' ? 'equippedAura' : c.kind === 'skin' ? 'equippedSkin' : 'equippedTitle'] = c.id;
+          playSfx('coin');
+          persist();
+          updateHud();
+          toast(`🎨 Equipado: ${c.name}`);
+          renderBody();
+        };
+      });
+    };
+
+    renderBody(results, null);
   }
 
   // ---------------- META MODALS: MISSIONS, ACHIEVEMENTS, MILESTONES & ROULETTE ----------------
@@ -3476,7 +4062,7 @@
         </div>
       </div>
 
-      <section class="lab-panel">
+<section class="lab-panel">
         <h3 class="lab-title">Laboratorio de Fusión</h3>
         <p class="lab-sub">Selecciona 2, 3 o 4 cartas desbloqueadas en orden para descubrir una frase real:</p>
 
@@ -3953,6 +4539,17 @@
         </div>
       </div>
 
+      <section class="gacha-shop-banner">
+        <div class="gsb-left">
+          <img class="gsb-hero" src="${esc(getEquippedHero().portrait)}" alt="${esc(getEquippedHero().name)}" />
+          <div>
+            <div class="gsb-title">⛩ Altar Gacha &amp; Héroes ${hasDailyGacha() ? '<span class="dojo-golden-badge">GRATIS HOY</span>' : ''}</div>
+            <div class="gsb-sub">100 % sin dinero real · Pity ${state.gacha.pity}/${DATA.GACHA_CONFIG.pityMax} · ${Object.keys(state.gacha.heroes).length}/${DATA.HEROES.length} héroes</div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-gold btn-sm" id="btn-shop-open-gacha">${hasDailyGacha() ? '🎁 Tirar' : 'Abrir'}</button>
+      </section>
+
       <div class="roulette-banner">
         <div>
           <div style="font-family:var(--font-display);font-size:16px;font-weight:800;color:#ffdf6b">🎡 Ruleta de Saigón</div>
@@ -4033,8 +4630,9 @@
         </div>
         <p style="margin:4px 0 8px;font-size:11.5px;color:#55483a">${esc(DATA.DIFFICULTIES[state.difficulty].desc)}</p>
         <div style="display:flex;gap:6px">
-          <button type="button" class="btn ${state.fastFlow ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-set-fast" style="flex:1">${state.fastFlow ? '⚡ Modo Rápido ON' : '📖 Modo Estudio ON'}</button>
-          <button type="button" class="btn ${!state.bgmMuted ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-set-bgm" style="flex:1">${!state.bgmMuted ? '🎵 Música ON' : '♪ Música OFF'}</button>
+          <button type="button" class="btn ${state.fastFlow ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-set-fast" style="flex:1">${state.fastFlow ? '⚡ Rápido' : '📖 Estudio'}</button>
+          <button type="button" class="btn ${!state.bgmMuted ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-set-bgm" style="flex:1">${!state.bgmMuted ? '🎵 Música' : '♪ Mute'}</button>
+          <button type="button" class="btn ${!state.fxReduced ? 'btn-gold' : 'btn-soft'} btn-sm" id="btn-set-fx" style="flex:1">${!state.fxReduced ? '✨ FX Anime' : '🌿 FX Suave'}</button>
         </div>
       </section>
 
@@ -4047,10 +4645,12 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 5.1 · Arcade Ilustrado</div>
+      <div class="version-stamp">VietCards Dojo · Versión 6.1 · Duelo Sakuga + Gacha</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;
+    const sgBtn = document.getElementById('btn-shop-open-gacha');
+    if (sgBtn) sgBtn.onclick = () => openGachaModal('summon');
     document.getElementById('btn-set-fast').onclick = () => {
       state.fastFlow = !state.fastFlow;
       persist();
@@ -4064,6 +4664,16 @@
       updateHud();
       render();
     };
+    const fxBtn = document.getElementById('btn-set-fx');
+    if (fxBtn) {
+      fxBtn.onclick = () => {
+        state.fxReduced = !state.fxReduced;
+        applyReducedMotionPref();
+        persist();
+        toast(state.fxReduced ? '🌿 FX Suave activado (sin destellos B/N).' : '✨ FX Anime Sakuga activado.');
+        render();
+      };
+    }
 
     main.querySelectorAll('[data-open-pack]').forEach((btn) => { btn.onclick = () => openPack(btn.dataset.openPack); });
 

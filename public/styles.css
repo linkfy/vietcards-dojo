@@ -4275,3 +4275,1314 @@ button:active {
 }
 
 
+
+
+/* ============================================================
+   v6.0 DUELO SAKUGA, ANIMACIONES ANIME & GACHA GRATIS
+   ============================================================ */
+
+/* Enlarged Anime Arena + slim speech dock (fits 390x844 & 375x667) */
+.app-shell.in-battle .arena-box {
+  height: clamp(154px, 22.5dvh, 192px);
+  border: 2.5px solid #d9a534;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.44), inset 0 0 0 1px rgba(255, 248, 214, 0.35);
+}
+
+.app-shell.in-battle .boss-speech-slot {
+  height: 34px;
+}
+
+.app-shell.in-battle .boss-speech.anime-bubble {
+  min-height: 32px;
+  padding: 3px 8px 4px;
+}
+
+/* Impact Frame Invert (2-3 frames manga flash) */
+.arena-box.arena-impact-invert {
+  filter: invert(1) contrast(2.1) saturate(0);
+}
+
+.arena-box.arena-clash {
+  border-color: #00f5d4;
+  box-shadow: 0 0 18px rgba(0, 245, 212, 0.65), inset 0 0 18px rgba(255, 59, 48, 0.3);
+}
+
+.arena-box.arena-break {
+  border-color: #ffcf4d;
+  box-shadow: 0 0 20px rgba(255, 207, 77, 0.72);
+}
+
+/* Dynamic slanted anime sprites (no boring square boxes) */
+.app-shell.in-battle .enemy-sprite-wrap,
+.app-shell.in-battle .player-sprite-wrap {
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+  border-radius: 10px;
+  height: 64%;
+}
+
+.app-shell.in-battle .player-sprite-wrap {
+  height: 60%;
+}
+
+.enemy-sprite-wrap.aura-break {
+  filter: saturate(0.45) contrast(1.15);
+  box-shadow: 0 0 18px rgba(255, 207, 77, 0.9);
+}
+
+.player-sprite-wrap.aura-guard {
+  box-shadow: 0 0 0 3px #38e6b4, 0 0 20px rgba(56, 230, 180, 0.85);
+}
+
+.player-sprite-wrap.aura-dragon {
+  box-shadow: 0 0 0 3px #ffd24c, 0 0 22px rgba(255, 210, 76, 0.95);
+}
+
+/* Equipped Cosmetic Auras */
+.app-shell.aura-aura_jade .player-sprite-wrap {
+  box-shadow: 0 0 0 2.5px #38e6b4, 0 0 18px rgba(56, 230, 180, 0.75);
+}
+.app-shell.aura-aura_sakura .player-sprite-wrap {
+  box-shadow: 0 0 0 2.5px #ff70b8, 0 0 18px rgba(255, 112, 184, 0.78);
+}
+.app-shell.aura-aura_imperial .player-sprite-wrap {
+  box-shadow: 0 0 0 3px #ffd24c, 0 0 22px rgba(255, 210, 76, 0.92);
+}
+
+/* Breakable Posture Pips in Enemy HUD */
+.posture-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0;
+}
+
+.posture-lbl {
+  font-size: 9px;
+  line-height: 1;
+}
+
+.posture-pips {
+  display: flex;
+  gap: 3px;
+  flex: 1;
+}
+
+.posture-pip {
+  height: 5px;
+  flex: 1;
+  border-radius: 999px;
+  background: rgba(30, 25, 18, 0.18);
+  border: 1px solid rgba(120, 88, 22, 0.35);
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.posture-pip.lit {
+  background: linear-gradient(90deg, #ffdf6b, #d98a16);
+  box-shadow: 0 0 5px rgba(255, 207, 77, 0.8);
+}
+
+.posture-pip.broken {
+  background: rgba(150, 35, 26, 0.18);
+  transform: scaleY(0.7);
+}
+
+.fh-tag.weak-tag {
+  background: #fff1b8;
+  color: #6b4302;
+  border: 1px solid #d9a534;
+}
+
+.fh-tag.guard-tag {
+  background: #d7fff2;
+  color: #09523d;
+  border: 1px solid #1e9e75;
+}
+
+/* Energy Orbs & 4-button Tactical Tray */
+.energy-orbs {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}
+
+.e-orb {
+  font-size: 11px;
+  opacity: 0.26;
+  filter: grayscale(1);
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.e-orb.lit {
+  opacity: 1;
+  filter: none;
+  transform: scale(1.08);
+  text-shadow: 0 0 6px rgba(255, 210, 76, 0.9);
+}
+
+.tray-status-txt {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 66%;
+}
+
+.tray-actions.tactical-actions {
+  display: grid;
+  grid-template-columns: 1.5fr 0.85fr 0.85fr 0.85fr;
+  gap: 4px;
+}
+
+.tray-actions.tactical-actions .btn-sm {
+  padding: 6px 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* Tactical 3x2 Hand (big thumb-friendly cards, zero scroll) */
+.hand-grid.tactical-6 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.hand-grid.tactical-6 .v-card {
+  min-height: 82px;
+  justify-content: space-between;
+}
+
+.hand-grid.tactical-6 .vc-vi {
+  font-size: 14px;
+}
+
+.hand-grid.tactical-6 .vc-hint {
+  font-size: 10px;
+}
+
+/* Beam Struggle / Clash Mode */
+.prompt-card.clash-alert {
+  background: linear-gradient(135deg, #2b0f12 0%, #102a24 100%);
+  border: 2px solid #00f5d4;
+  color: #fff6de;
+  box-shadow: 0 0 14px rgba(0, 245, 212, 0.35);
+}
+
+.prompt-card.clash-alert .prompt-type-lbl {
+  color: #00f5d4;
+}
+
+.prompt-card.clash-alert .prompt-target {
+  color: #fffdf5;
+}
+
+.clash-meter {
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  margin: 4px 0 5px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.clash-meter-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #00f5d4, #ffcf4d);
+  transition: width 0.1s linear;
+}
+
+.clash-meter-fill.hot {
+  background: linear-gradient(90deg, #ff5a3c, #ff2a5f);
+}
+
+.clash-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(105px, 1fr));
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.clash-pad {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 82px;
+  padding: 8px 6px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fffdf7 0%, #e7f7f2 100%);
+  border: 2px solid #167c63;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 1px 0 #fff;
+  color: #0d2b22;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+
+.clash-pad:active {
+  transform: scale(0.95);
+  border-color: #00f5d4;
+  background: #d8fff5;
+}
+
+.clash-pad-vi {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 800;
+  color: #0c261f;
+  text-align: center;
+}
+
+.clash-pad-sub {
+  font-size: 10px;
+  font-weight: 700;
+  color: #8c2f21;
+}
+
+.mini-tone-svg {
+  width: 44px;
+  height: 22px;
+  display: block;
+}
+
+.clash-compare-card {
+  background: linear-gradient(180deg, rgba(255, 252, 244, 0.96), rgba(244, 232, 210, 0.95));
+  border: 2px solid #96231a;
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Persona 5 / Yu-Gi-Oh Diagonal Cut-In */
+.cutin-root {
+  overflow: hidden;
+}
+
+.p5-cutin {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(5, 14, 11, 0.56);
+  overflow: hidden;
+  pointer-events: auto;
+  z-index: 60;
+  animation: cutinFade 0.2s ease;
+}
+
+@keyframes cutinFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.p5-band {
+  position: relative;
+  width: 122%;
+  height: 156px;
+  margin-left: -11%;
+  transform: rotate(-7deg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 14%;
+  background: linear-gradient(90deg, #071913 0%, #143f32 45%, var(--cutin-accent, #ffd24c) 100%);
+  border-top: 4px solid #fffdf5;
+  border-bottom: 4px solid #060e0b;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+  animation: p5BandSlide 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.p5-cutin.parry .p5-band {
+  background: linear-gradient(90deg, #051b1a 0%, #0d5c55 48%, #00f5d4 100%);
+}
+.p5-cutin.phase2 .p5-band {
+  background: linear-gradient(90deg, #1b0505 0%, #7d1510 52%, #ff5a3c 100%);
+}
+
+@keyframes p5BandSlide {
+  from { transform: rotate(-7deg) translateX(-100%); }
+  to { transform: rotate(-7deg) translateX(0); }
+}
+
+.p5-halftone {
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1.5px, transparent 1.5px);
+  background-size: 9px 9px;
+  pointer-events: none;
+}
+
+.p5-portrait {
+  position: relative;
+  width: 148px;
+  height: 148px;
+  object-fit: cover;
+  transform: scale(1.22) rotate(7deg);
+  filter: contrast(1.08) drop-shadow(0 0 12px rgba(255, 255, 255, 0.65));
+  z-index: 2;
+  flex-shrink: 0;
+}
+
+.p5-text {
+  position: relative;
+  z-index: 3;
+  transform: rotate(7deg);
+  text-align: right;
+  max-width: 58%;
+}
+
+.p5-vi {
+  font-family: var(--font-display);
+  font-size: clamp(22px, 6.8vw, 32px);
+  font-weight: 900;
+  color: #ffffff;
+  line-height: 1.05;
+  text-shadow: -3px 0 #00f5d4, 3px 0 #ff2a5f, 0 3px 0 #050a08;
+  letter-spacing: 0.02em;
+}
+
+.p5-sub {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #071711;
+  color: #ffe99e;
+  font-size: 11px;
+  font-weight: 800;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+}
+
+/* K.O. Slow-mo Overlay */
+.ko-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(255, 210, 76, 0.22), rgba(5, 12, 9, 0.72));
+  z-index: 62;
+  overflow: hidden;
+}
+
+.ko-phrase {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 800;
+  color: #fff6d9;
+  text-shadow: 0 3px 12px rgba(0, 0, 0, 0.85);
+  margin-bottom: 10px;
+}
+
+.ko-stamp {
+  font-family: var(--font-display);
+  font-size: 54px;
+  font-weight: 900;
+  color: #ffd24c;
+  text-shadow: -4px 0 #ff2a5f, 4px 0 #00f5d4, 0 6px 0 #4d2200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.95;
+  animation: koStampPop 0.42s cubic-bezier(0.18, 1.55, 0.32, 1);
+}
+
+.ko-stamp span {
+  font-size: 16px;
+  letter-spacing: 0.14em;
+  color: #ffffff;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.9);
+  margin-top: 4px;
+}
+
+@keyframes koStampPop {
+  from { opacity: 0; transform: scale(2.5) rotate(-8deg); }
+  to { opacity: 1; transform: scale(1) rotate(-3deg); }
+}
+
+/* Victory Rank & 3 Key Hits */
+.victory-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.rank-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 900;
+  color: #1f1400;
+  background: linear-gradient(135deg, #ffe885, #d99512);
+  border: 2px solid #fffdf2;
+  box-shadow: 0 4px 12px rgba(217, 149, 18, 0.65);
+}
+
+.rank-badge.rank-S { background: linear-gradient(135deg, #fff2a6, #ff9d1a); box-shadow: 0 0 16px rgba(255, 200, 50, 0.95); }
+.rank-badge.rank-A { background: linear-gradient(135deg, #8effe0, #1fb88d); color: #05261c; }
+.rank-badge.rank-B { background: linear-gradient(135deg, #c2e2ff, #4c8fd1); color: #082442; }
+.rank-badge.rank-C { background: linear-gradient(135deg, #e7dfd0, #b3a48d); color: #2b2319; }
+
+.key-hits-wrap {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px dashed rgba(30, 80, 62, 0.25);
+}
+
+.key-hits-title {
+  font-size: 11px;
+  font-weight: 800;
+  color: #164838;
+  margin-bottom: 4px;
+}
+
+.key-hits-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.key-hit-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 4px 3px;
+  border-radius: 9px;
+  background: #fffdf7;
+  border: 1.5px solid #2b7c62;
+  font-size: 10px;
+  cursor: pointer;
+}
+
+.key-hit-chip.missed {
+  border-color: #c23b2b;
+  background: #fff2ef;
+}
+
+.kh-vi { font-weight: 800; color: #16110a; }
+.kh-es { font-size: 8.5px; color: #5b5044; }
+
+/* ===== FREE-TO-PLAY GACHA, HEROES & SKINS ===== */
+.map-fab-gacha {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: linear-gradient(135deg, #7f1d1d 0%, #c9382b 100%);
+  color: #fff6d9;
+  border: 1.5px solid #ffd24c;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
+.gacha-shop-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #2d0d14 0%, #103b2e 100%);
+  border: 2px solid #d9a534;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.36);
+}
+
+.gsb-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.gsb-hero {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  object-fit: cover;
+  border: 2px solid #ffd24c;
+  flex-shrink: 0;
+}
+
+.gsb-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffe9a8;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.gsb-sub {
+  font-size: 10.5px;
+  color: #d6ede4;
+}
+
+.gacha-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.gacha-tab {
+  padding: 7px 4px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  border: 1.5px solid #c9b997;
+  background: #f6eedb;
+  color: #2f261b;
+  cursor: pointer;
+}
+
+.gacha-tab.active {
+  background: linear-gradient(135deg, #134a39, #0a2a20);
+  border-color: #d9a534;
+  color: #ffe8a3;
+}
+
+.gacha-banner {
+  padding: 10px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #2b0f17, #0d3629);
+  border: 1.5px solid #d9a534;
+  color: #fff8e3;
+  margin-bottom: 9px;
+}
+
+.gacha-banner-title { font-family: var(--font-display); font-size: 15px; font-weight: 800; color: #ffe38f; }
+.gacha-banner-sub { font-size: 11px; color: #dceee6; margin: 2px 0 4px; }
+.gacha-rates { font-size: 10px; color: #ffd970; font-weight: 700; }
+
+.gacha-pity-wrap {
+  margin-top: 6px;
+  font-size: 10.5px;
+  color: #fff3cc;
+}
+
+.gacha-pity-bar {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.18);
+  margin-top: 3px;
+  overflow: hidden;
+}
+
+.gacha-pity-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #38e6b4, #ffd24c);
+}
+
+.gacha-pull-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.gacha-orb-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 12px;
+  gap: 12px;
+}
+
+.gacha-orb {
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation: orbCharge 0.6s ease-in-out infinite alternate;
+  border: 3px solid #fffdf5;
+}
+
+.gacha-orb.rarity-rare { background: radial-gradient(circle, #e8fff9, #1db892); box-shadow: 0 0 28px #38e6b4; }
+.gacha-orb.rarity-epic { background: radial-gradient(circle, #ffeaf5, #b8326a); box-shadow: 0 0 34px #ff4da0; }
+.gacha-orb.rarity-legendary { background: radial-gradient(circle, #fffbe0, #f5a60a); box-shadow: 0 0 42px #ffd24c, 0 0 65px #ff5a3c; }
+
+.gacha-orb-kanji { font-size: 38px; font-weight: 900; color: #0a1f18; }
+.gacha-orb-txt { font-size: 13px; font-weight: 800; color: #0f382b; }
+
+@keyframes orbCharge {
+  from { transform: scale(0.88) rotate(-8deg); }
+  to { transform: scale(1.12) rotate(8deg); }
+}
+
+.gacha-results-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(92px, 1fr));
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.gacha-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 7px 5px;
+  border-radius: 12px;
+  background: #fffdf7;
+  border: 2px solid #2b8a70;
+  text-align: center;
+  animation: animeBubbleIn 0.28s cubic-bezier(0.22, 1.35, 0.36, 1);
+}
+
+.gacha-card.rarity-epic { border-color: #b8326a; background: linear-gradient(180deg, #fff5fa, #ffe0f0); }
+.gacha-card.rarity-legendary { border-color: #d9a534; background: linear-gradient(180deg, #fffbe6, #ffe399); box-shadow: 0 0 14px rgba(255, 207, 77, 0.8); }
+
+.gc-badge {
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 8.5px;
+  font-weight: 900;
+  background: #143f32;
+  color: #fff6d9;
+}
+
+.gc-badge.new { background: #c23b2b; color: #fff; }
+.gc-img { width: 54px; height: 54px; border-radius: 10px; object-fit: cover; border: 1.5px solid #c9921e; }
+.gc-swatch { width: 54px; height: 54px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 24px; color: #fff; }
+.gc-stars { font-size: 10px; margin-top: 3px; }
+.gc-name { font-size: 11px; font-weight: 800; color: #19130b; line-height: 1.1; }
+.gc-sub { font-size: 9px; color: #5b5044; }
+.gc-equip { margin-top: 4px; padding: 3px 8px; font-size: 10px; }
+
+.hero-list { display: flex; flex-direction: column; gap: 7px; max-height: 55dvh; overflow-y: auto; }
+.hero-card {
+  display: flex;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  background: #fffdf7;
+  border: 1.5px solid #c9b997;
+}
+.hero-card.equipped { border-color: #1c8566; box-shadow: 0 0 0 2px rgba(28, 133, 102, 0.25); }
+.hero-card.locked { opacity: 0.72; }
+.hero-card-img { width: 64px; height: 64px; border-radius: 12px; object-fit: cover; border: 2px solid #d9a534; flex-shrink: 0; }
+.hero-card-info { flex: 1; min-width: 0; }
+.hero-card-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-size: 13px; color: #17120b; }
+.hero-card-sub { font-size: 10.5px; color: #7a5c22; font-weight: 700; }
+.hero-card-passive { font-size: 10px; color: #2b473e; margin: 2px 0 5px; }
+.hero-card-actions { display: flex; gap: 5px; }
+.hero-lock-note { font-size: 10px; color: #7a6d5a; font-style: italic; }
+
+.cos-section { margin-bottom: 10px; }
+.cos-title { margin: 0 0 5px; font-size: 12px; font-weight: 800; color: #0e382b; }
+.cosmetic-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.cosmetic-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 6px;
+  border-radius: 11px;
+  background: #fffdf7;
+  border: 1.5px solid #c9b997;
+  cursor: pointer;
+}
+.cosmetic-tile.equipped { border-color: #1c8566; background: #e8fff6; }
+.cosmetic-tile.locked { opacity: 0.52; }
+.cos-dot { width: 22px; height: 22px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25); }
+.cos-name { font-size: 10.5px; font-weight: 800; color: #1a140d; }
+.cos-meta { font-size: 9px; font-weight: 800; }
+
+/* Equipped Card Skins */
+.app-shell.skin-skin_lacquer .v-card {
+  border-color: #a8282b;
+  background: linear-gradient(180deg, #fff8f5 0%, #f8dfd8 100%);
+  box-shadow: 0 3px 10px rgba(168, 40, 43, 0.28);
+}
+.app-shell.skin-skin_jade .v-card {
+  border-color: #148566;
+  background: linear-gradient(180deg, #f3fffb 0%, #d4f2e8 100%);
+  box-shadow: 0 3px 10px rgba(20, 133, 102, 0.3);
+}
+.app-shell.skin-skin_obsidian .v-card {
+  border-color: #d9a534;
+  background: linear-gradient(180deg, #2b1d3d 0%, #160f24 100%);
+  color: #fff5db;
+}
+.app-shell.skin-skin_obsidian .v-card .vc-vi { color: #ffe99e; }
+.app-shell.skin-skin_obsidian .v-card .vc-hint { color: #d8cce8; }
+
+/* iPhone SE / compact height tuning */
+@media (max-height: 700px) {
+  .app-shell.in-battle .arena-box { height: clamp(134px, 20dvh, 152px); }
+  .app-shell.in-battle .boss-speech-slot { height: 30px; }
+  .hand-grid.tactical-6 .v-card { min-height: 68px; }
+  .clash-pad { min-height: 68px; }
+}
+
+
+/* ============================================================
+   v6.1 CARTAS TCG COLECCIONABLES & CONTRASTE AAA
+   ============================================================ */
+
+/* Sharper secondary ink contrast globally (sunlight-readable on iPhone) */
+:root {
+  --ink-500: #362d23;
+  --ink-700: #1e1812;
+  --ink-900: #120e09;
+}
+
+/* Stronger readability scrims over illustrated backdrops */
+.app-shell.tab-deck .main-view,
+.app-shell.tab-phrases .main-view,
+.app-shell.tab-packs .main-view {
+  background:
+    linear-gradient(180deg, rgba(6, 20, 15, 0.72) 0%, rgba(9, 24, 19, 0.78) 100%),
+    url('assets/images/bg_lantern_market.webp') center / cover no-repeat;
+}
+
+.app-shell.tab-battle .main-view,
+.app-shell.tab-dojo .main-view {
+  background:
+    linear-gradient(180deg, rgba(248, 243, 230, 0.68) 0%, rgba(235, 242, 234, 0.74) 100%),
+    url('assets/images/bg_jade_scroll.webp') center / cover no-repeat;
+}
+
+.app-shell.tab-battle.in-battle .main-view {
+  background:
+    linear-gradient(180deg, rgba(7, 24, 19, 0.72) 0%, rgba(5, 16, 13, 0.86) 100%),
+    url('assets/images/bg_jade_scroll.webp') center / cover no-repeat;
+}
+
+/* Crisp high-contrast combat tray & buttons (fix unreadable disabled chips) */
+.item-chip {
+  background: rgba(19, 64, 50, 0.94);
+  border: 1.5px solid #c99d3b;
+  color: #f4fbf8;
+  font-weight: 800;
+}
+
+.item-chip:disabled {
+  opacity: 0.78;
+  background: rgba(20, 44, 36, 0.92);
+  border-color: rgba(201, 157, 59, 0.55);
+  color: #d8e6e0;
+}
+
+.tray-slot {
+  color: #ffe9b3;
+  border: 1.5px dashed rgba(244, 211, 124, 0.65);
+  background: rgba(9, 28, 22, 0.62);
+}
+
+.tray-slot.filled {
+  background: linear-gradient(180deg, #fffdf6, #f4e4bd);
+  color: #16110a;
+  border: 1.5px solid #d9a534;
+}
+
+.btn-arcade:disabled {
+  background: linear-gradient(180deg, #3c4a42, #26312b);
+  border: 1.5px solid #7e8e85;
+  color: #eef3ef;
+  opacity: 1;
+}
+
+.btn-soft:disabled {
+  background: rgba(240, 234, 219, 0.92);
+  color: #4a4033;
+  border: 1.5px solid #b8aa8f;
+  opacity: 1;
+}
+
+/* Crisp fighter HUDs, filter pills, section headings & stamps */
+.enemy-hud,
+.player-hud {
+  background: rgba(255, 253, 246, 0.97);
+  color: #14100a;
+  border: 2px solid #163d30;
+}
+
+.filter-pill {
+  background: #fffdf7;
+  color: #17120b;
+  border: 1.5px solid #b58c34;
+  font-weight: 800;
+}
+
+.filter-pill.active {
+  background: #0e3d2f;
+  color: #ffe99e;
+  border-color: #ffd24c;
+}
+
+.app-shell.tab-deck h3.section-title,
+.app-shell.tab-phrases h3.section-title,
+.app-shell.tab-packs h3.section-title,
+.app-shell.tab-packs .version-stamp {
+  color: #fff2c2;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.92);
+}
+
+.dojo-decay-note {
+  color: #fff2c2;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+/* ===== AUTHENTIC 4-LAYER COLLECTIBLE TCG CARDS (.tcg-card) ===== */
+.v-card.tcg-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  border-radius: 12px;
+  border: 2.5px solid #9d7524;
+  background: linear-gradient(160deg, #fffdf7 0%, #f5ebd2 58%, #ead8b0 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 241, 194, 0.92),
+    0 4px 10px rgba(0, 0, 0, 0.36);
+  overflow: visible;
+  text-align: left;
+  transition: transform 0.14s cubic-bezier(0.22, 1.4, 0.36, 1), border-color 0.15s, box-shadow 0.15s;
+}
+
+.v-card.tcg-card.selected {
+  border-color: #ffd24c;
+  transform: translateY(-4px) scale(1.02);
+  box-shadow:
+    0 0 0 2.5px rgba(255, 210, 76, 0.8),
+    0 8px 18px rgba(0, 0, 0, 0.45),
+    inset 0 0 0 1.5px #fff7d4;
+  z-index: 4;
+}
+
+.v-card.tcg-card.locked {
+  opacity: 0.72;
+  border-style: dashed;
+  border-color: #8c8270;
+}
+
+/* Layer 1: Metallic Header Strip with Elemental Gem */
+.v-card.tcg-card .vc-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  padding: 3px 5px;
+  border-radius: 9px 9px 0 0;
+  border-bottom: 1.5px solid rgba(255, 241, 194, 0.55);
+  color: #ffffff;
+  font-size: 9px;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.78);
+}
+
+.vc-strip-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+.vc-gem {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  background: radial-gradient(circle at 30% 30%, #fffdf5 0%, var(--card-accent, #1e7f5f) 78%);
+  color: #14100a;
+  border: 1px solid rgba(255, 245, 210, 0.9);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  flex-shrink: 0;
+  text-shadow: none;
+}
+
+.vc-type-lbl {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.v-card.tcg-card .vc-stars {
+  color: #fff0a6;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
+  font-size: 8.5px;
+  white-space: nowrap;
+}
+
+.v-card.tcg-card .weak-dot {
+  background: #ffe96e;
+  color: #3d2200;
+  text-shadow: none;
+  padding: 0 3px;
+  border-radius: 4px;
+  font-size: 8px;
+  font-weight: 900;
+}
+
+/* Body wrapper inside TCG frame */
+.v-card.tcg-card .vc-body {
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  position: relative;
+  z-index: 2;
+}
+
+/* Layer 2: Elemental Art Window with Kanji Watermark & Tone Curve SVG */
+.vc-art-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 7px;
+  overflow: hidden;
+  border: 1.5px solid rgba(157, 117, 36, 0.65);
+  background:
+    radial-gradient(circle at 82% 28%, rgba(255, 255, 255, 0.72) 0%, transparent 56%),
+    linear-gradient(135deg, var(--card-bg, #e3f4ec) 0%, #fffdf7 100%);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+
+.vc-wm {
+  position: absolute;
+  right: 2px;
+  bottom: -6px;
+  font-size: 36px;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--card-accent, #1e7f5f);
+  opacity: 0.16;
+  pointer-events: none;
+  user-select: none;
+}
+
+.vc-tone-wave {
+  position: absolute;
+  right: 3px;
+  top: 2px;
+  width: 28px;
+  height: 16px;
+  opacity: 0.85;
+  pointer-events: none;
+}
+
+.v-card.tcg-card .vc-vi {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #120e09;
+  line-height: 1.1;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+  padding-right: 18px;
+}
+
+/* Layer 3: Ivory Parchment Meaning Plate */
+.vc-plate {
+  background: #fffef9;
+  border: 1px solid rgba(173, 134, 52, 0.45);
+  border-radius: 6px;
+  padding: 2.5px 5px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+}
+
+.v-card.tcg-card .vc-hint {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #1c1610;
+  line-height: 1.18;
+  -webkit-line-clamp: 1;
+}
+
+.v-card.tcg-card .vc-hint.masked {
+  color: #5c4b36;
+  font-style: italic;
+}
+
+/* Layer 4: Stats Footer with Sculpted Attack Shield */
+.v-card.tcg-card .vc-bot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 3px;
+  margin-top: 1px;
+}
+
+.v-card.tcg-card .tone-dot {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #fffdf5;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+}
+
+.v-card.tcg-card .vc-pwr-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1.5px 6px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #cf3c2e 0%, #8a1b12 100%);
+  border: 1px solid #ffd875;
+  color: #fff9e6;
+  font-size: 9.5px;
+  font-weight: 900;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+/* Foil holographic sweep on ★2+ cards (keeps text 100% readable) */
+.v-card.tcg-card.foil::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 255, 255, 0.34) 44%,
+    rgba(0, 245, 212, 0.16) 52%,
+    rgba(255, 210, 76, 0.22) 58%,
+    transparent 78%
+  );
+  background-size: 220% 220%;
+  animation: foilSweepV6 4.2s ease-in-out infinite;
+  pointer-events: none;
+  z-index: 3;
+}
+
+@keyframes foilSweepV6 {
+  0%, 100% { background-position: 0% 50%; opacity: 0.45; }
+  50% { background-position: 100% 50%; opacity: 0.85; }
+}
+
+/* Deck View larger TCG proportions */
+.deck-grid .v-card.tcg-card .vc-art-box { min-height: 44px; padding: 6px 8px; }
+.deck-grid .v-card.tcg-card .vc-wm { font-size: 46px; }
+.deck-grid .v-card.tcg-card .vc-tone-wave { width: 34px; height: 20px; }
+.deck-grid .v-card.tcg-card .vc-vi { font-size: 16px; }
+.deck-grid .v-card.tcg-card .vc-hint { font-size: 10.5px; -webkit-line-clamp: 2; }
+.deck-grid .v-card.tcg-card .vc-plate { padding: 4px 6px; }
+
+/* Battle 3x2 Tactical Hand compact TCG proportions (6/6 cards visible!) */
+.hand-grid.tactical-6 .v-card.tcg-card { min-height: 86px; }
+.hand-grid.tactical-6 .vc-art-box { min-height: 30px; padding: 3px 5px; }
+.hand-grid.tactical-6 .vc-vi { font-size: 12.5px; padding-right: 16px; }
+.hand-grid.tactical-6 .vc-hint {
+  font-size: 9.2px;
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hand-grid.tactical-6 .vc-strip { padding: 2px 4px; font-size: 8.5px; }
+.hand-grid.tactical-6 .vc-type-lbl { max-width: 44px; }
+
+/* Gacha Card Skins adapted to 4-layer TCG cards with AAA contrast */
+.app-shell.skin-skin_lacquer .v-card.tcg-card {
+  border-color: #b02820;
+  background: linear-gradient(160deg, #fff5f2 0%, #f5d2ca 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 224, 160, 0.8), 0 4px 10px rgba(140, 24, 18, 0.34);
+}
+.app-shell.skin-skin_jade .v-card.tcg-card {
+  border-color: #137a5e;
+  background: linear-gradient(160deg, #f2fffb 0%, #caeade 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(200, 255, 238, 0.85), 0 4px 10px rgba(14, 110, 84, 0.34);
+}
+.app-shell.skin-skin_obsidian .v-card.tcg-card {
+  border-color: #d9a534;
+  background: linear-gradient(160deg, #2d1d42 0%, #150d22 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(255, 224, 128, 0.55), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+.app-shell.skin-skin_obsidian .v-card.tcg-card .vc-art-box {
+  background: radial-gradient(circle at 80% 30%, rgba(168, 120, 255, 0.32), transparent 60%), linear-gradient(135deg, #221636, #140d21);
+  border-color: rgba(217, 165, 52, 0.65);
+}
+.app-shell.skin-skin_obsidian .v-card.tcg-card .vc-vi {
+  color: #ffea9c;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+.app-shell.skin-skin_obsidian .v-card.tcg-card .vc-plate {
+  background: #1b122b;
+  border-color: rgba(217, 165, 52, 0.45);
+}
+.app-shell.skin-skin_obsidian .v-card.tcg-card .vc-hint { color: #fff8e6; }
+.app-shell.skin-skin_obsidian .v-card.tcg-card .copy-bar-txt { color: #f0e3c0; }
+
+@media (max-height: 700px) {
+  .hand-grid.tactical-6 .v-card.tcg-card { min-height: 74px; }
+  .hand-grid.tactical-6 .vc-art-box { min-height: 24px; padding: 2px 4px; }
+  .hand-grid.tactical-6 .vc-plate { padding: 1.5px 4px; }
+}
+
+
+/* ============================================================
+   v6.1b CARD ACTION ART, PHONETICS, GACHA FAB FIX & SE HUD FIT
+   ============================================================ */
+
+/* Fix centered map FAB so global button:active scale() never displaces click */
+.map-fab-gacha {
+  position: absolute;
+  bottom: 10px;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
+  transform: none;
+  z-index: 6;
+}
+.map-fab-gacha:active {
+  transform: scale(0.95);
+}
+
+/* Illustrated Action Art + Vietnamese + Tone Wave inside .vc-art-box */
+.v-card.tcg-card .vc-art-box {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 3px 4px;
+}
+
+.vc-art-img {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1.5px solid #b88a28;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+  background: #fffdf6;
+}
+
+.vc-art-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.v-card.tcg-card .vc-vi {
+  padding-right: 0;
+  font-size: 12.5px;
+  line-height: 1.08;
+  word-break: break-word;
+}
+
+.v-card.tcg-card .vc-tone-wave {
+  position: static;
+  width: 30px;
+  height: 12px;
+  opacity: 0.92;
+}
+
+/* Pronunciation line inside .vc-plate */
+.vc-phon {
+  font-size: 8.4px;
+  font-weight: 800;
+  color: #0a543d;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.app-shell.skin-skin_obsidian .vc-phon {
+  color: #84ffdd;
+}
+
+/* Larger collectible view inside Mazo (Deck) */
+.deck-grid .vc-art-img {
+  width: 50px;
+  height: 50px;
+  border-radius: 9px;
+}
+
+.deck-grid .v-card.tcg-card .vc-vi {
+  font-size: 15px;
+}
+
+.deck-grid .vc-phon {
+  font-size: 9.8px;
+  white-space: normal;
+}
+
+/* Card Detail Modal big illustration */
+.modal-card-art {
+  width: 66px;
+  height: 66px;
+  border-radius: 12px;
+  object-fit: cover;
+  border: 2px solid #c9921e;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+  background: #fffdf6;
+}
+
+/* Tactical 3x2 hand height tuned for 390x844 (all 6 cards visible above y=780) */
+.hand-grid.tactical-6 .v-card.tcg-card {
+  min-height: 102px;
+}
+
+.hand-grid.tactical-6 .vc-art-img {
+  width: 34px;
+  height: 34px;
+}
+
+.hand-grid.tactical-6 .vc-vi {
+  font-size: 11.8px;
+}
+
+/* iPhone SE (375x667): prevent HUD overlap & keep all 6 illustrated cards clickable */
+@media (max-height: 700px) {
+  .app-shell.in-battle .fighter-hud {
+    width: 54%;
+    padding: 3px 5px;
+  }
+  .app-shell.in-battle .fh-row {
+    font-size: 10px;
+  }
+  .hand-grid.tactical-6 .v-card.tcg-card {
+    min-height: 82px;
+  }
+  .hand-grid.tactical-6 .vc-art-img {
+    width: 26px;
+    height: 26px;
+  }
+  .hand-grid.tactical-6 .vc-art-box {
+    min-height: 30px;
+    padding: 2px 3px;
+    gap: 3px;
+  }
+  .hand-grid.tactical-6 .vc-phon {
+    font-size: 7.5px;
+  }
+}

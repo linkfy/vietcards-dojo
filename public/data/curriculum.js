@@ -9,6 +9,7 @@
       color: '#2d7a64',
       desc: 'Voz media, estable y relajada, sin subir ni bajar.',
       points: '6,18 54,18',
+      vfxName: 'Lanza Jade', glowColor: '#38e6b4', weapon: 'laser',
     },
     huyen: {
       id: 'huyen',
@@ -18,6 +19,7 @@
       color: '#34699a',
       desc: 'Empieza medio-bajo y cae suavemente como un suspiro.',
       points: '6,16 54,30',
+      vfxName: 'Cascada Azul', glowColor: '#5aa9ff', weapon: 'arc',
     },
     sac: {
       id: 'sac',
@@ -27,6 +29,7 @@
       color: '#c23b2b',
       desc: 'Sube rápido y con energía, parecido a una pregunta firme.',
       points: '6,24 54,6',
+      vfxName: 'Colmillo Carmesí', glowColor: '#ff5a3c', weapon: 'fang',
     },
     hoi: {
       id: 'hoi',
@@ -36,6 +39,7 @@
       color: '#c97b1e',
       desc: 'Desciende profundo y hace un ligero gancho hacia arriba.',
       points: '6,18 28,31 54,20',
+      vfxName: 'Bumerán Loto', glowColor: '#ffbe33', weapon: 'hook',
     },
     nga: {
       id: 'nga',
@@ -45,6 +49,7 @@
       color: '#9e3e5d',
       desc: 'Sube, hace una pequeña pausa glotal en la garganta y vuelve a subir alto.',
       points: '6,18 20,24 26,16 32,21 54,5',
+      vfxName: 'Rayo Quebrado', glowColor: '#ff4da0', weapon: 'bolt',
     },
     nang: {
       id: 'nang',
@@ -54,6 +59,7 @@
       color: '#5a4d3c',
       desc: 'Cae de golpe y se corta en seco con la garganta.',
       points: '6,20 26,33 32,33',
+      vfxName: 'Sello Sísmico', glowColor: '#d99e42', weapon: 'stamp',
     },
   };
 
@@ -759,6 +765,7 @@
         { vi: 'nhé!', es: '¿vale?' },
       ],
       hp: 165, enemyAtk: 14, shield: false, hideHints: false, audioOnlyRate: 0.28, trapRate: 0,
+      postureMax: 3, clashSec: 4.4, dominantTone: 'ngang',
       phase2: false, minComboLen: 1, maxComboLen: 2,
       atbSec: 15,
       taunts: [
@@ -791,6 +798,7 @@
         { vi: 'không?', es: '(¿?)' },
       ],
       hp: 265, enemyAtk: 19, shield: false, hideHints: false, audioOnlyRate: 0.34, trapRate: 0.25,
+      postureMax: 4, clashSec: 3.8, dominantTone: 'hoi',
       phase2: false, minComboLen: 2, maxComboLen: 3,
       atbSec: 13.5,
       taunts: [
@@ -822,6 +830,7 @@
         { vi: 'cho đúng!', es: '¡bien!' },
       ],
       hp: 385, enemyAtk: 24, shield: true, hideHints: false, audioOnlyRate: 0.36, trapRate: 0.28,
+      postureMax: 5, clashSec: 3.5, dominantTone: 'sac',
       phase2: true, minComboLen: 2, maxComboLen: 3,
       atbSec: 12.5,
       taunts: [
@@ -853,6 +862,7 @@
         { vi: 'chưa?', es: 'ya?' },
       ],
       hp: 530, enemyAtk: 29, shield: true, hideHints: true, audioOnlyRate: 0.4, trapRate: 0.3,
+      postureMax: 5, clashSec: 3.3, dominantTone: 'huyen',
       phase2: true, minComboLen: 3, maxComboLen: 4,
       atbSec: 11.5,
       taunts: [
@@ -883,6 +893,7 @@
         { vi: 'trả giá!', es: 'pagar caro' },
       ],
       hp: 710, enemyAtk: 35, shield: true, hideHints: true, audioOnlyRate: 0.45, trapRate: 0.34,
+      postureMax: 6, clashSec: 3.0, dominantTone: 'nang',
       phase2: true, minComboLen: 3, maxComboLen: 4,
       atbSec: 10.5,
       taunts: [
@@ -892,7 +903,7 @@
       ],
       req: { prevGym: 'hung', prevWins: 3, minOwned: 24, minRecipes: 13 },
       dropPool: ['thich', 'hoc', 'tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'xin_loi', 'cay'],
-      allowedCards: ['xin_loi', 'toi', 'khong', 'hieu', 'an', 'cay', 'thich', 'pho', 'cho_toi', 'mot', 'nhe', 'ca_phe', 'sua_da'],
+      allowedCards: ['xin_loi', 'toi', 'khong', 'hieu', 'an', 'cay', 'thich', 'pho', 'cho_toi', 'mot', 'nhe', 'ca_phe', 'sua_da', 'ten_la_gi', 'duoc'],
       allowedRecipes: ['toi_thich_an_pho', 'cho_toi_mot_pho_nhe', 'toi_khong_an_cay', 'xin_loi_toi_khong_hieu'],
       rewardWisdom: 820, rewardDong: 1120, rewardEssence: 110,
       unlockHint: 'Contraataques severos, retos auditivos puros y frases de 4 cartas.',
@@ -900,7 +911,7 @@
     {
       id: 'bao', order: 6, name: 'Đại Sư Bảo', title: 'Gran Maestro del Dragón', city: 'Templo de la Literatura',
       badge: 'Medalla Dragón de Jade', badgeIco: '龍', color: '#1b3d6d',
-      weakType: 'pronombres', theme: 'temple',
+      weakType: 'pronombres', phase2WeakType: 'preguntas', theme: 'temple',
       arena: 'assets/images/arena_imperial.webp',
       portrait: 'assets/images/prof_bao.webp',
       introAudio: 'assets/audio/prof_bao.mp3',
@@ -913,6 +924,7 @@
         { vi: 'của ngươi!', es: 'tuyo' },
       ],
       hp: 960, enemyAtk: 40, shield: true, hideHints: true, audioOnlyRate: 0.48, trapRate: 0.36,
+      postureMax: 7, clashSec: 2.8, dominantTone: 'nga',
       phase2: true, minComboLen: 4, maxComboLen: 4,
       atbSec: 9.5,
       taunts: [
@@ -922,7 +934,7 @@
       ],
       req: { prevGym: 'linh', prevWins: 3, minOwned: 29, minRecipes: 18 },
       dropPool: ['tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'thich', 'hoc', 'hom_nay'],
-      allowedCards: ['toi', 'thich', 'hoc', 'tieng_viet', 'hom_nay', 'ca_phe', 'rat', 'ngon', 'cho_toi', 'mot', 'pho', 'nhe', 'khong', 'an', 'cay', 'xin_loi', 'hieu', 'sua_da'],
+      allowedCards: ['toi', 'thich', 'hoc', 'tieng_viet', 'hom_nay', 'ca_phe', 'rat', 'ngon', 'cho_toi', 'mot', 'pho', 'nhe', 'khong', 'an', 'cay', 'xin_loi', 'hieu', 'sua_da', 'o_dau', 're_phai', 'ten_la_gi', 'duoc'],
       allowedRecipes: ['toi_thich_hoc_tieng_viet', 'hom_nay_ca_phe_rat_ngon', 'cho_toi_mot_ca_phe_sua_da', 'xin_loi_toi_khong_hieu', 'toi_thich_an_pho', 'toi_khong_an_cay'],
       rewardWisdom: 1500, rewardDong: 2200, rewardEssence: 220,
       unlockHint: '¡Duelo final de 2 Fases contra el Gran Maestro!',
@@ -1050,10 +1062,73 @@
     { id: 'b_gold', icon: '🪙', name: 'Bolsa de Saigón', desc: '+50 % monedas (₫) por cada golpe.' },
     { id: 'b_items', icon: '🎒', name: 'Provisiones', desc: 'Recibe +1 Chile 🔥 y +1 Hielo 🧊 gratis.' },
     { id: 'b_od', icon: '🐉', name: 'Corazón Dragón', desc: 'Overdrive carga un 50 % más rápido.' },
+    { id: 'b_energy', icon: '⚡', name: 'Aliento Infinito', desc: '+1 ⚡ máximo en cada asalto del torneo.' },
+    { id: 'b_parry', icon: '🛡', name: 'Reflejo de Loto', desc: '+0.6 s de margen en todos los Choques.' },
+  ];
+
+  // ---- FREE-TO-PLAY GACHA: HEROES, COSMETICS & CONFIG (0 real money) ----
+  const GACHA_CONFIG = {
+    singleCost: 180,
+    multiCost: 800,
+    multiCount: 5,
+    pityMax: 15,
+    rates: { rare: 0.62, epic: 0.28, legendary: 0.10 },
+  };
+
+  const HEROES = [
+    {
+      id: 'kai', name: 'Kai', title: 'Viajero del Loto', rarity: 'common', stars: 1, starter: true,
+      portrait: 'assets/images/player_trainer.webp', accent: '#1e7f5f',
+      passiveDesc: '+8 % HP máx (+4 % por nivel)',
+      bonusBase: { hpPct: 0.08 }, bonusPerLvl: { hpPct: 0.04 },
+    },
+    {
+      id: 'mei', name: 'Mei', title: 'Bailarina de Linternas', rarity: 'rare', stars: 2, starter: false,
+      portrait: 'assets/images/hero_lantern.webp', accent: '#c9382b',
+      passiveDesc: '+15 % daño en Fusiones (+5 %/nv) y +15 % ₫',
+      bonusBase: { fusionPct: 0.15, coinPct: 0.15 }, bonusPerLvl: { fusionPct: 0.05, coinPct: 0.04 },
+    },
+    {
+      id: 'khoa', name: 'Khoa', title: 'Estratega de Saigón', rarity: 'rare', stars: 2, starter: false,
+      portrait: 'assets/images/hero_saigon.webp', accent: '#21737d',
+      passiveDesc: '+0.45 s en Choques (+0.15 s/nv) y +12 % Overdrive',
+      bonusBase: { clashAddSec: 0.45, odPct: 0.12 }, bonusPerLvl: { clashAddSec: 0.15, odPct: 0.05 },
+    },
+    {
+      id: 'thao', name: 'Thảo', title: 'Monje de los 6 Tonos', rarity: 'epic', stars: 3, starter: false,
+      portrait: 'assets/images/hero_monk.webp', accent: '#9e3e5d',
+      passiveDesc: '+25 % daño en Resonancia Tonal (+7 %/nv) y -1 Postura extra en Parry',
+      bonusBase: { resonancePct: 0.25, parryPostureBonus: 1 }, bonusPerLvl: { resonancePct: 0.07 },
+    },
+    {
+      id: 'long', name: 'Long', title: 'Caballero Dragón', rarity: 'legendary', stars: 4, starter: false,
+      portrait: 'assets/images/hero_dragon.webp', accent: '#d9a534',
+      passiveDesc: '+1 ⚡ extra en turno 1 y +15 % ataque total (+6 %/nv)',
+      bonusBase: { startBonusEnergy: 1, atkPct: 0.15 }, bonusPerLvl: { atkPct: 0.06 },
+    },
+  ];
+
+  const COSMETICS = [
+    // Auras
+    { id: 'aura_default', kind: 'aura', name: 'Sin Aura', rarity: 'common', starter: true, color: '#2d7a64', desc: 'Aspecto clásico de entrenador.' },
+    { id: 'aura_jade', kind: 'aura', name: 'Aura de Jade', rarity: 'rare', starter: false, color: '#38e6b4', desc: 'Resplandor esmeralda místico en combate.' },
+    { id: 'aura_sakura', kind: 'aura', name: 'Aura Loto Rosa', rarity: 'epic', starter: false, color: '#ff70b8', desc: 'Halos rosados de flores de Hanói.' },
+    { id: 'aura_imperial', kind: 'aura', name: 'Aura Dragón Oro', rarity: 'legendary', starter: false, color: '#ffd24c', desc: 'Energía dorada legendaria de emperador.' },
+    // Card Skins
+    { id: 'skin_default', kind: 'skin', name: 'Pergamino Clásico', rarity: 'common', starter: true, color: '#c9921e', desc: 'Marco tradicional de pergamino.' },
+    { id: 'skin_lacquer', kind: 'skin', name: 'Laca Carmesí', rarity: 'rare', starter: false, color: '#b02e23', desc: 'Cartas lacadas en rojo real y oro.' },
+    { id: 'skin_jade', kind: 'skin', name: 'Jade Imperial', rarity: 'epic', starter: false, color: '#1b8a6b', desc: 'Borde de jade translúcido brillante.' },
+    { id: 'skin_obsidian', kind: 'skin', name: 'Obsidiana Dragón', rarity: 'legendary', starter: false, color: '#2b1b42', desc: 'Fondo oscuro celestial con filo dorado.' },
+    // Titles
+    { id: 'title_default', kind: 'title', name: 'Sin Título', rarity: 'common', starter: true, color: '#6b6355', desc: 'Muestra tu rango por medallas.' },
+    { id: 'title_lantern', kind: 'title', name: 'Cazador de Tonos', rarity: 'rare', starter: false, color: '#d87a1c', desc: 'Título visible junto a tu rango.' },
+    { id: 'title_blade', kind: 'title', name: 'Espada del Loto', rarity: 'epic', starter: false, color: '#9e3e5d', desc: 'Título de maestro duelista.' },
+    { id: 'title_emperor', kind: 'title', name: 'Emperador Dragón', rarity: 'legendary', starter: false, color: '#d9a534', desc: 'Título supremo del Dojo.' },
   ];
 
   window.VIET_DATA = {
     TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES,
     DAILY_QUEST_POOL, ACHIEVEMENTS, STAR_MILESTONES, ROULETTE_REWARDS, ENDLESS_BLESSINGS,
+    GACHA_CONFIG, HEROES, COSMETICS,
   };
 })();

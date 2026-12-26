@@ -1203,6 +1203,16 @@
   let lastHud = { wisdom: -1, dong: -1, essence: -1 };
   let lastAtbTickStep = -1;
 
+  function isBattleLocked() {
+    return !battle
+      || !!battle.finished
+      || battle.phase !== 'player'
+      || !!battle.busyAction
+      || !!battle.cinemaOpen
+      || !!battle.vsIntroOpen
+      || !!battle.choosingBlessing;
+  }
+
   function stopBattleTicker() {
     if (battleTickId) {
       clearInterval(battleTickId);
@@ -1266,8 +1276,17 @@
 
   function setTab(tab) {
     if (tab !== 'battle') {
-      stopBattleTicker();
       FX.detachArena();
+      hideCutin();
+      stopBattleTicker();
+      if (battle && !battle.finished) {
+        battle.busyAction = false;
+        battle.cinemaOpen = false;
+        battle.vsIntroOpen = false;
+        if (battle.phase === 'clash' && battle.clash && !battle.clash.resolved) {
+          battle.clash.remainingMs = Math.max(1200, battle.clash.durMs - Math.max(0, Date.now() - battle.clash.startedAt));
+        }
+      }
       battleMounted = false;
     }
     currentTab = tab;
@@ -1275,6 +1294,14 @@
       btn.classList.toggle('active', btn.dataset.tab === tab);
     });
     render();
+    if (tab === 'battle' && battle && !battle.finished) {
+      if (battle.phase === 'clash' && battle.clash && !battle.clash.resolved) {
+        battle.clash.startedAt = Date.now();
+        battle.clash.durMs = battle.clash.remainingMs || battle.clash.durMs;
+        FX.startClash(0.52);
+      }
+      startBattleTicker();
+    }
   }
 
   // ---------------- MODAL SYSTEM ----------------
@@ -1741,6 +1768,9 @@
     battle.clash = null;
     battle.clashFeedback = null;
     battle.busyAction = false;
+    battle.cinemaOpen = false;
+    battle.comboRibbon = null;
+    battle.awaitingNext = false;
     battle.vsIntroOpen = true;
     const heal = Math.round(battle.playerMaxHp * 0.25);
     battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
@@ -1991,13 +2021,15 @@
     pauseAtbBrief(isFirstTurn ? 4400 : 2000);
 
     const pickRecipe = gymRecipes.length > 0 && (isFirstTurn ? (gym.order >= 2) : Math.random() < 0.72);
+    const bRef = battle;
+    const turnRef = battle.turn;
     if (pickRecipe) {
       const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
       const audioOnly = !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
       battle.mission = { kind: 'recipe', recipe, audioOnly };
       if (audioOnly) {
         setTimeout(() => {
-          if (battle && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.recipe === recipe) {
+          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.recipe === recipe) {
             playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
           }
         }, 220);
@@ -2009,7 +2041,7 @@
       battle.mission = { kind: 'word', card, audioOnly };
       if (audioOnly) {
         setTimeout(() => {
-          if (battle && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.card === card) {
+          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.card === card) {
             playNeuralAudio(card.audio, 1.0, null, card.vi);
           }
         }, 220);
@@ -2033,7 +2065,7 @@
   }
 
   function redrawTacticalHand() {
-    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    if (isBattleLocked()) return;
     const free = battle.dragonTurns > 0;
     if (!free && battle.energy < 1) {
       toast('No te queda Aliento (⚡). Pulsa Fin →');
@@ -2052,7 +2084,7 @@
   }
 
   function useGuardStance() {
-    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    if (isBattleLocked()) return;
     if (battle.guardActive) { toast('🛡 Tu Guardia de Loto ya está activa.'); return; }
     if (battle.energy < 1) { toast('Necesitas 1 ⚡ para levantar Guardia.'); return; }
     battle.energy -= 1;
@@ -2065,7 +2097,7 @@
   }
 
   function unleashDragonOverdrive() {
-    if (!battle || battle.finished || !battle.overdriveReady || battle.phase === 'clash' || battle.phase === 'ko_seq') return;
+    if (isBattleLocked() || !battle.overdriveReady) return;
     const gym = GYMS_MAP[battle.gymId];
     battle.overdriveReady = false;
     battle.overdrive = 0;
@@ -2130,17 +2162,31 @@
 
   function triggerPostureBreak(gym) {
     if (!battle || battle.breakStunned) return;
+    const bRef = battle;
     battle.breakStunned = true;
     battle.mistCleared = true;
     battle.posture = 0;
     battle.breaksInBattle += 1;
     state.stats.postureBreaks = (state.stats.postureBreaks || 0) + 1;
-    battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 2);
+    if (battle.phase === 'clash') {
+      battle.nextBonusEnergy = (battle.nextBonusEnergy || 0) + 2;
+    } else {
+      battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 2);
+    }
     playBreakGlass();
     haptic([35, 25, 60]);
     FX.hitstop(120, 'break', 0.8, 0.32);
     FX.speedlines({ cx: 0.78, cy: 0.28, color: '#fff3c4', accent: '#ffcf4d', count: 42, dur: 450 });
-    showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+    const cutinBusy = !document.getElementById('cutin-root')?.classList.contains('hidden');
+    if (cutinBusy) {
+      setTimeout(() => {
+        if (battle === bRef && !battle.finished) {
+          showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+        }
+      }, 700);
+    } else {
+      showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+    }
     showBossSpeech([{ vi: 'Không thể', es: '¡no puede' }, { vi: 'nào…!', es: 'ser!' }], { stepMs: 220, holdMs: 1700 });
     toast('💥 ¡QUIEBRE! Rival aturdido 1 turno · ×2 daño · +2⚡');
     persist();
@@ -2168,7 +2214,7 @@
   }
 
   function submitBattleAttack() {
-    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction || battle.comboRibbon) return;
+    if (isBattleLocked() || battle.comboRibbon) return;
     if (battle.energy <= 0) {
       endPlayerAssault();
       return;
@@ -2181,6 +2227,8 @@
       return;
     }
 
+    const bRef = battle;
+    const turnRef = battle.turn;
     const gym = GYMS_MAP[battle.gymId];
     const rates = computeRates();
     const playedIds = [...battle.slots];
@@ -2214,7 +2262,7 @@
         triggerFx('Fallo -5', 'enemy', null, 'SIN RECETA', '');
         toast('⚠️ Esas cartas no forman una frase válida. Prueba otro orden.');
         if (battle.energy <= 0) {
-          setTimeout(() => endPlayerAssault(), 520);
+          setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 520);
         } else {
           patchBattleUI();
         }
@@ -2302,7 +2350,7 @@
           logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
         },
         onDone: () => {
-          if (!battle) return;
+          if (battle !== bRef) return;
           battle.busyAction = false;
           battle.cinemaOpen = false;
           if (checkVictory(gym)) return;
@@ -2311,7 +2359,7 @@
           }
           if (isNewPhrase) toast(`📘 Guardada: ${exact.vi}`);
           if (battle.energy <= 0) {
-            setTimeout(() => endPlayerAssault(), 520);
+            setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 520);
           } else {
             patchBattleUI();
           }
@@ -2401,7 +2449,7 @@
         logTurnEntry({ vi: card.vi, es: card.spoken, audio: card.audio, tone: mainTone, missed: false });
       },
       onDone: () => {
-        if (!battle) return;
+        if (battle !== bRef) return;
         battle.busyAction = false;
         battle.cinemaOpen = false;
         if (checkVictory(gym)) return;
@@ -2409,7 +2457,7 @@
           triggerPostureBreak(gym);
         }
         if (battle.energy <= 0) {
-          setTimeout(() => endPlayerAssault(), 480);
+          setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 480);
         } else {
           patchBattleUI();
         }
@@ -2418,7 +2466,7 @@
   }
 
   function endPlayerAssault() {
-    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction) return;
+    if (isBattleLocked()) return;
     const gym = GYMS_MAP[battle.gymId];
     if (battle.enemyHp <= 0) {
       checkVictory(gym);
@@ -2616,8 +2664,9 @@
       logTurnEntry({ vi: cl.answer.vi || cl.fallbackVi, es: cl.answer.literal || cl.answer.spoken || '', audio: cl.audio, tone: cl.options[cl.answerIdx]?.tone, missed: false });
       persist();
       if (checkVictory(gym)) return;
+      const bRef = battle;
       setTimeout(() => {
-        if (battle && !battle.finished && battle.phase === 'clash') startNewPlayerAssault();
+        if (battle === bRef && !battle.finished && battle.phase === 'clash') startNewPlayerAssault();
       }, isParry ? 760 : 520);
       patchBattleUI();
       return;
@@ -2945,7 +2994,7 @@
   }
 
   function useBattleItem(itemId) {
-    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction || battle.choosingBlessing) return;
+    if (isBattleLocked()) return;
     const qty = state.items[itemId] || 0;
     if (qty <= 0) { toast('Compra más en la pestaña Tienda.'); return; }
     if (itemId === 'coffee') {
@@ -3315,6 +3364,7 @@
     document.getElementById('btn-leave-battle').onclick = () => {
       stopBattleTicker();
       FX.detachArena();
+      hideCutin();
       battleMounted = false;
       battle = null;
       render();
@@ -3623,7 +3673,7 @@
           patchBattleUI();
         };
       }
-      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; render(); };
       document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
       document.getElementById('btn-battle-packs').onclick = () => { stopBattleTicker(); battle = null; setTab('packs'); };
       return;
@@ -3649,7 +3699,7 @@
         </div>
       </div>`;
       bindKeyHits();
-      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; render(); };
       document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
       return;
     }
@@ -3815,7 +3865,7 @@
 
     handSlot.querySelectorAll('.hand-grid [data-card-id]').forEach((btn) => {
       btn.onclick = () => {
-        if (battle.busyAction || battle.phase !== 'player') return;
+        if (isBattleLocked()) return;
         const cid = btn.dataset.cardId;
         const existingIdx = battle.slots.indexOf(cid);
         if (existingIdx >= 0) {
@@ -5497,6 +5547,7 @@
       document.getElementById('btn-confirm-reset').onclick = () => {
         stopBattleTicker();
         FX.detachArena();
+        hideCutin();
         battleMounted = false;
         state = createDefaultSave();
         ensureDailyState();

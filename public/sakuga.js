@@ -261,6 +261,11 @@
         cancelAnimationFrame(this.arenaRaf);
         this.arenaRaf = null;
       }
+      if (this.activeOverlayCleanup) {
+        const prev = this.activeOverlayCleanup;
+        this.activeOverlayCleanup = null;
+        prev(false);
+      }
       this.clearPendingTimers();
       this.arenaCanvas = null;
       this.arenaCtx = null;
@@ -1008,15 +1013,20 @@
       this.burstArena(true, ['#ffd24c', '#fff6d9', '#38e6b4', '#ff5a3c'], 28);
       this.confetti(64);
 
-      const finish = () => {
+      let closed = false;
+      const finish = (keepDom = false) => {
+        if (closed) return;
+        closed = true;
+        if (this.activeOverlayCleanup === finish) this.activeOverlayCleanup = null;
         if (this.koTimer) { clearTimeout(this.koTimer); this.koTimer = null; }
         this.timeScale = 1.0;
-        if (root) { root.classList.add('hidden'); root.innerHTML = ''; }
+        if (root && !keepDom) { root.classList.add('hidden'); root.innerHTML = ''; }
         if (onDone) onDone();
       };
+      this.activeOverlayCleanup = finish;
       const skip = document.getElementById('ko-skip');
-      if (skip) skip.onclick = finish;
-      this.koTimer = setTimeout(finish, 1120);
+      if (skip) skip.onclick = () => finish(false);
+      this.koTimer = setTimeout(() => finish(false), 1120);
     },
 
     startGlobalLoop() {

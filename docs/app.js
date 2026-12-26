@@ -14,6 +14,9 @@
   const SUBMAPS_MAP = Object.fromEntries((DATA.SUBMAPS || []).map((s) => [s.id, s]));
   const LEAGUE_MAP = Object.fromEntries((DATA.LEAGUE_BOSSES || []).map((b) => [b.id, b]));
   const TRAPS_MAP = Object.fromEntries((DATA.TRAPS || []).map((t) => [t.id, t]));
+  const DICE_TYPES_MAP = Object.fromEntries((DATA.DICE_TYPES || []).map((d) => [d.id, d]));
+  const DICE_COMBOS_MAP = Object.fromEntries((DATA.DICE_COMBOS || []).map((c) => [c.id, c]));
+  const ENEMY_POTENTIALS_MAP = DATA.ENEMY_POTENTIALS || {};
   const SUBBOSS_MAP = {};
   const SPECIALIST_MAP = {};
   (DATA.SUBMAPS || []).forEach((sm) => {
@@ -117,6 +120,16 @@
         koFinishers: 0,
         toneResonances: 0,
         itemsForged: 0,
+        chaosRolls: 0,
+        diceCombos: 0,
+        curses666: 0,
+        curses111: 0,
+      },
+      dice: {
+        slotsUnlocked: 1,
+        owned: [{ uid: 'd_starter', type: 'dice_bamboo', upg: 0 }],
+        equipped: ['d_starter'],
+        unlockedCombos: ['pair_low'],
       },
       fxReduced: false,
       gacha: {
@@ -158,6 +171,7 @@
       });
       const upgrades = { ...base.upgrades, ...(parsed.upgrades || {}) };
       if (upgrades.forge == null) upgrades.forge = 0;
+      if (upgrades.dice_workshop == null) upgrades.dice_workshop = 0;
       const leagueCleared = Array.isArray(parsed.leagueCleared) ? parsed.leagueCleared : [];
       const subbossWins = parsed.subbossWins && typeof parsed.subbossWins === 'object' ? { ...parsed.subbossWins } : {};
       const specialistWins = parsed.specialistWins && typeof parsed.specialistWins === 'object' ? { ...parsed.specialistWins } : {};
@@ -170,7 +184,7 @@
       return {
         ...base,
         ...parsed,
-        version: 6,
+        version: 7,
         cards,
         cardStars,
         cardCopies,
@@ -230,6 +244,21 @@
         chestCharge: Number(parsed.chestCharge || 0),
         freeSpinDate: parsed.freeSpinDate || '',
         endless: { ...base.endless, ...(parsed.endless || {}) },
+        dice: (() => {
+          const pd = parsed.dice && typeof parsed.dice === 'object' ? parsed.dice : {};
+          const slotsUnlocked = Math.max(1, Math.min(3, Number(pd.slotsUnlocked || 1)));
+          const owned = Array.isArray(pd.owned) && pd.owned.length
+            ? pd.owned.filter((d) => d && d.uid && DICE_TYPES_MAP[d.type]).map((d) => ({ uid: String(d.uid), type: d.type, upg: Math.max(0, Math.min(5, Number(d.upg || 0))) }))
+            : [{ uid: 'd_starter', type: 'dice_bamboo', upg: 0 }];
+          if (!owned.length) owned.push({ uid: 'd_starter', type: 'dice_bamboo', upg: 0 });
+          const ownedSet = new Set(owned.map((d) => d.uid));
+          let equipped = Array.isArray(pd.equipped) ? [...new Set(pd.equipped.filter((u) => ownedSet.has(u)))].slice(0, slotsUnlocked) : [];
+          if (!equipped.length) equipped = [owned[0].uid];
+          const unlockedCombos = Array.isArray(pd.unlockedCombos)
+            ? [...new Set(['pair_low', ...pd.unlockedCombos.filter((id) => DICE_COMBOS_MAP[id])])]
+            : ['pair_low'];
+          return { slotsUnlocked, owned, equipped, unlockedCombos };
+        })(),
       };
     } catch (_err) {
       return createDefaultSave();
@@ -256,6 +285,7 @@
     const phoLvl = u.pho_house || 0;
     const libLvl = u.lantern_library || 0;
     const sancLvl = u.dragon_sanctuary || 0;
+    const diceWorkshopLvl = u.dice_workshop || 0;
     const matSpeedMult = 1 + forgeLvl * 0.12;
     const matPerMin = {};
     DATA.DOJO_UPGRADES.forEach((b) => {
@@ -274,6 +304,10 @@
       matSpeedMult,
       doubleCraftChance: Math.min(0.4, forgeLvl * 0.08),
       doubleDropChance: Math.min(0.35, sancLvl * 0.03),
+      diceWorkshopLvl,
+      diceDiscountMult: Math.max(0.72, 1 - diceWorkshopLvl * 0.04),
+      dicePowerBonus: diceWorkshopLvl * 0.02,
+      workshopCurseWard: diceWorkshopLvl >= 5 ? 1 : 0,
       matPerMin,
     };
   }
@@ -500,6 +534,16 @@
         playTone(1046.5, 1046.5, 'sine', 0.05, 0.15, 0.07);
       } else if (kind === 'starPop') {
         playTone(659.25, 1046.5, 'triangle', 0, 0.14, 0.11);
+      } else if (kind === 'diceRoll') {
+        playNoiseBurst(1600, 3.2, 0.04, 0.06);
+        playTone(320, 480, 'triangle', 0, 0.05, 0.09);
+        playTone(410, 590, 'triangle', 0.09, 0.05, 0.08);
+        playTone(360, 520, 'triangle', 0.18, 0.06, 0.09);
+      } else if (kind === 'curse666') {
+        playGong();
+        playTone(138, 92, 'sawtooth', 0, 0.42, 0.14);
+        playTone(146, 98, 'sawtooth', 0.05, 0.46, 0.12);
+        playNoiseBurst(620, 1.4, 0.25, 0.11);
       }
     } catch (_e) {}
   }
@@ -1030,13 +1074,15 @@
     if (star === 2) { ingotId = 'ingot_copper'; ingotQty = 1; }
     else if (star === 3) { ingotId = 'ingot_silver'; ingotQty = 1; }
     else if (star === 4) { ingotId = 'ingot_gold'; ingotQty = 1; }
+    const copyTable = [3, 6, 10, 15];
+    const dongTable = [120, 320, 760, 1650];
     return {
       star,
       maxed: star >= 5,
-      copiesNeeded: star * 3,
-      dongCost: 110 * star * card.tier,
+      copiesNeeded: copyTable[Math.min(3, Math.max(0, star - 1))],
+      dongCost: dongTable[Math.min(3, Math.max(0, star - 1))] * card.tier,
       ingotId,
-      ingotQty,
+      ingotQty: star === 4 ? 2 : (ingotId ? 1 : 0),
     };
   }
 
@@ -1087,8 +1133,8 @@
   function getCardUpgradeCost(cardId) {
     const lvl = state.cards[cardId] || 1;
     return {
-      wisdom: Math.round(50 * Math.pow(1.62, lvl - 1)),
-      essence: Math.round(6 + (lvl - 1) * 5),
+      wisdom: Math.round(45 * Math.pow(1.74, lvl - 1)),
+      essence: Math.round(5 * Math.pow(1.52, lvl - 1)),
     };
   }
 
@@ -1325,6 +1371,7 @@
 
   function buildTournamentWaveEncounter(wave = 1, prevId = null) {
     const pool = getTournamentPool();
+    const wc = DATA.getEndlessWaveConfig ? DATA.getEndlessWaveConfig(wave) : null;
     let candidates = pool.encounters.filter((e) => (wave >= 5 ? true : e.kind !== 'league'));
     if (!candidates.length) candidates = pool.encounters;
     if (candidates.length > 1 && prevId) {
@@ -1334,16 +1381,29 @@
     const pick = candidates[Math.floor(Math.random() * candidates.length)] || candidates[0];
     const role = pick.kind || (pick.isLeague ? 'league' : 'gym');
     const isBossRole = role === 'gym' || role === 'league';
-    const useNoAids = wave >= 4 && isBossRole;
+    const useNoAids = (wc && wc.noAids) || (wave >= 4 && isBossRole);
+    const tierCap = wc ? wc.cardTierCap : 6;
+    const cappedCards = pool.allowedCards.filter((id) => (CARDS_MAP[id]?.tier || 1) <= tierCap);
+    const allowedCards = cappedCards.length >= 6 ? cappedCards : (pool.allowedCards.length ? pool.allowedCards : (pick.allowedCards || []));
+    const allowedRecipes = (pool.allowedRecipes.length ? pool.allowedRecipes : (pick.allowedRecipes || [])).filter((id) => {
+      const r = RECIPES_MAP[id];
+      if (!r) return false;
+      if (wave < 5 && r.cards.length >= 4) return false;
+      return true;
+    });
     return {
       ...pick,
-      allowedCards: pool.allowedCards.length ? pool.allowedCards : (pick.allowedCards || []),
-      allowedRecipes: pool.allowedRecipes.length ? pool.allowedRecipes : (pick.allowedRecipes || []),
+      allowedCards,
+      allowedRecipes: allowedRecipes.length ? allowedRecipes : (pool.allowedRecipes || pick.allowedRecipes || []),
       focusTraps: role === 'specialist' && pick.focusTraps && pick.focusTraps.length ? pick.focusTraps : pool.focusTraps,
       trapRate: Math.max(0.32, pick.trapRate || 0.32),
+      atbSec: wc ? wc.atbSec : (pick.atbSec || 14),
+      clashSec: wc ? wc.clashSec : (pick.clashSec || 3.6),
       noAids: useNoAids,
       hideHints: useNoAids,
       tournamentRole: role,
+      isWaveBoss: !!(wc && wc.isBossWave),
+      waveConfig: wc,
     };
   }
 
@@ -1426,8 +1486,14 @@
       clearTimeout(battle.npcResolveTimer);
       battle.npcResolveTimer = null;
     }
+    if (battle && battle.diceTimer) {
+      clearTimeout(battle.diceTimer);
+      battle.diceTimer = null;
+    }
     const throwStage = document.getElementById('npc-throw-stage');
     if (throwStage) throwStage.innerHTML = '';
+    const diceStage = document.getElementById('dice-stage-overlay');
+    if (diceStage) { diceStage.innerHTML = ''; diceStage.classList.add('hidden'); }
     clearBossSpeech();
     stopClashHum();
     FX.stopClash();
@@ -1809,6 +1875,265 @@
     return null;
   }
 
+  // ---------------- v9.0 DICE, CHAOS, COMBOS & ENEMY POTENTIALS ENGINE ----------------
+  function getPlayerEquippedDice() {
+    const ds = state.dice || { slotsUnlocked: 1, owned: [{ uid: 'd_starter', type: 'dice_bamboo', upg: 0 }], equipped: ['d_starter'] };
+    const ownedMap = Object.fromEntries((ds.owned || []).map((d) => [d.uid, d]));
+    const list = (ds.equipped || []).slice(0, ds.slotsUnlocked || 1)
+      .map((uid) => ownedMap[uid])
+      .filter((d) => d && DICE_TYPES_MAP[d.type])
+      .map((d) => ({ ...d, def: DICE_TYPES_MAP[d.type] }));
+    if (!list.length) {
+      const def = DICE_TYPES_MAP.dice_bamboo || DATA.DICE_TYPES[0];
+      return [{ uid: 'd_starter', type: def.id, upg: 0, def }];
+    }
+    return list;
+  }
+
+  function getEnemyCombatProfile(gym, mode = 'gym', wave = 1) {
+    if (mode === 'endless' && DATA.getEndlessWaveConfig) {
+      const wc = DATA.getEndlessWaveConfig(wave);
+      return {
+        dice: (wc.dice || []).map((d) => ({ type: d.type, upg: d.upg || 0, def: DICE_TYPES_MAP[d.type] || DATA.DICE_TYPES[0] })),
+        potentials: [...(wc.potentials || [])],
+        waveConfig: wc,
+      };
+    }
+    const lo = (DATA.ENEMY_DICE_LOADOUTS && DATA.ENEMY_DICE_LOADOUTS[gym && gym.id]) || { dice: [{ type: 'dice_bamboo', upg: 0 }], potentials: [] };
+    return {
+      dice: (lo.dice || []).map((d) => ({ type: d.type, upg: d.upg || 0, def: DICE_TYPES_MAP[d.type] || DATA.DICE_TYPES[0] })),
+      potentials: [...(lo.potentials || [])],
+      waveConfig: null,
+    };
+  }
+
+  function hasEnemyPotential(potId) {
+    return !!(battle && Array.isArray(battle.enemyPotentials) && battle.enemyPotentials.includes(potId));
+  }
+
+  function formatDiceSummary(diceArr) {
+    if (!Array.isArray(diceArr) || !diceArr.length) return '1× Bambú';
+    const first = diceArr[0];
+    const def = first.def || DICE_TYPES_MAP[first.type];
+    const shortName = def ? def.name.replace('Dado de ', '').replace('Dado ', '').replace(' Imperial', '') : 'Bambú';
+    const allSame = diceArr.every((d) => d.type === first.type && (d.upg || 0) === (first.upg || 0));
+    if (allSame) return `${diceArr.length}× ${shortName}${first.upg ? ` +${first.upg}` : ''}`;
+    return `${diceArr.length}× Mix`;
+  }
+
+  function renderBossLoadoutChips(gym, mode = 'gym') {
+    const prof = getEnemyCombatProfile(gym, mode, 1);
+    const potHtml = prof.potentials.map((pid) => {
+      const pot = ENEMY_POTENTIALS_MAP[pid];
+      if (!pot) return '';
+      return `<span class="potential-chip" title="${esc(pot.name)} (${esc(pot.viName)}): ${esc(pot.desc)}">${pot.icon} ${esc(pot.name)}</span>`;
+    }).join('');
+    return `<div class="boss-loadout-row"><span class="potential-chip dice-chip">🎲 ${esc(formatDiceSummary(prof.dice))}</span>${potHtml}</div>`;
+  }
+
+  function evaluateDiceCombo(faces, unlockedSet) {
+    const n = faces.length;
+    if (n < 2) return null;
+    const sorted = [...faces].sort((a, b) => a - b);
+    const sum = faces.reduce((a, b) => a + b, 0);
+    const counts = {};
+    faces.forEach((f) => { counts[f] = (counts[f] || 0) + 1; });
+    const hasPair = Object.values(counts).some((c) => c >= 2);
+    const isUnlocked = (id) => {
+      const def = DICE_COMBOS_MAP[id];
+      if (!def) return false;
+      if (def.alwaysActive) return true;
+      return unlockedSet ? unlockedSet.has(id) : true;
+    };
+
+    // Priority: curse_666 -> curse_111 -> dragon_456 -> triple_mid -> straight_dragon -> seal_14 -> yin_yang -> pair_high -> pair_low -> lucky_seven
+    if (n >= 3 && counts[6] >= 3) return DICE_COMBOS_MAP.curse_666;
+    if (n >= 3 && counts[1] >= 3) return DICE_COMBOS_MAP.curse_111;
+    if (n >= 3 && sorted[0] === 4 && sorted[1] === 5 && sorted[2] === 6 && isUnlocked('dragon_456')) return DICE_COMBOS_MAP.dragon_456;
+    if (n >= 3 && [2, 3, 4, 5].some((v) => counts[v] >= 3) && isUnlocked('triple_mid')) return DICE_COMBOS_MAP.triple_mid;
+    if (n >= 3 && sorted[1] === sorted[0] + 1 && sorted[2] === sorted[1] + 1 && isUnlocked('straight_dragon')) return DICE_COMBOS_MAP.straight_dragon;
+    if (n >= 3 && (sum === 14 || sum === 15) && isUnlocked('seal_14')) return DICE_COMBOS_MAP.seal_14;
+    if (n >= 3 && !Object.values(counts).some((c) => c >= 3) && (faces.every((f) => f % 2 === 0) || faces.every((f) => f % 2 === 1)) && isUnlocked('yin_yang')) return DICE_COMBOS_MAP.yin_yang;
+    if (((counts[5] >= 2 || counts[6] >= 2) || (n === 2 && sum >= 11)) && isUnlocked('pair_high')) return DICE_COMBOS_MAP.pair_high;
+    if (hasPair && isUnlocked('pair_low')) return DICE_COMBOS_MAP.pair_low;
+    let hasSeven = false;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (faces[i] + faces[j] === 7) hasSeven = true;
+    if (hasSeven && isUnlocked('lucky_seven')) return DICE_COMBOS_MAP.lucky_seven;
+    return null;
+  }
+
+  function rollDicePool(diceList, opts = {}) {
+    const vb = getVillageBonuses();
+    const list = (diceList && diceList.length) ? diceList : getPlayerEquippedDice();
+    const faces = [];
+    let sumUpg = 0;
+    let dmgBonus = 0, coinBonus = 0, defBonus = 0, odBonus = 0, fusionBonus = 0, critBonus = 0, highPosture = 0, curseWard = 0;
+    list.forEach((item) => {
+      const def = item.def || DICE_TYPES_MAP[item.type] || DATA.DICE_TYPES[0];
+      const fArr = Array.isArray(def.faces) && def.faces.length === 6 ? def.faces : [1, 2, 3, 4, 5, 6];
+      let f = fArr[Math.floor(Math.random() * 6)];
+      if (opts.loadedDice && f === 1) f = 2;
+      faces.push(f);
+      const u = Number(item.upg || 0);
+      sumUpg += u;
+      if (def.dmgBonus) dmgBonus += def.dmgBonus + u * 0.01;
+      if (def.coinBonus) coinBonus += def.coinBonus + u * 0.01;
+      if (def.defBonus) defBonus += def.defBonus + u * 0.008;
+      if (def.odBonus) odBonus += def.odBonus;
+      if (def.fusionBonus) fusionBonus += def.fusionBonus + u * 0.015;
+      if (def.critBonus) critBonus += def.critBonus + u * 0.02;
+      if (def.highPosture && (f === 5 || f === 6)) highPosture += def.highPosture;
+      if (def.curseWard) curseWard += def.curseWard;
+    });
+    if (!opts.isEnemy && vb.workshopCurseWard) curseWard += vb.workshopCurseWard;
+    if (opts.guardActive) curseWard += 1;
+
+    const avgFace = faces.reduce((a, b) => a + b, 0) / faces.length;
+    const avgUpg = sumUpg / list.length;
+    const effAvg = Math.max(1, Math.min(6, avgFace + (opts.confused ? -1 : 0)));
+    const unlockedSet = opts.isEnemy
+      ? null
+      : new Set((state.dice && state.dice.unlockedCombos) || ['pair_low']);
+    const combo = evaluateDiceCombo(faces, unlockedSet);
+
+    let rawDiceMult = 0.75 + ((effAvg - 1) / 5) * 0.60 + avgUpg * 0.02 + (opts.isEnemy ? 0 : vb.dicePowerBonus);
+    if (opts.imperialAura) rawDiceMult *= 1.10;
+    let comboBonusMult = (combo && !combo.curse) ? (combo.bonusMult || 0) : 0;
+    let diceMult = Math.max(0.60, Math.min(1.85, rawDiceMult + comboBonusMult));
+    if (combo && combo.id === 'curse_111') diceMult = 0.60;
+
+    let penaltyRoll = 0;
+    let curseHpPct = 0;
+    if (combo && combo.id === 'curse_666') {
+      const rawPen = 1 + Math.floor(Math.random() * 6);
+      penaltyRoll = Math.max(1, rawPen - curseWard);
+      curseHpPct = penaltyRoll * 0.05;
+    }
+
+    const defMit = Math.min(0.32, ((effAvg - 1) / 5) * 0.25 + avgUpg * 0.014 + defBonus);
+    return {
+      dice: list,
+      faces,
+      avgFace,
+      avgUpg,
+      combo,
+      diceMult,
+      defMit,
+      dmgBonus,
+      coinBonus: coinBonus + (combo?.coinBonus || 0),
+      odBonus: odBonus + (combo?.odBonus || 0),
+      fusionBonus,
+      critBonus,
+      highPosture,
+      penaltyRoll,
+      curseHpPct,
+      curseWard,
+    };
+  }
+
+  function renderDiePipsSvg(face, pipColor = '#2a1606') {
+    const f = Math.max(1, Math.min(6, Math.floor(face || 1)));
+    const map = {
+      1: [[50, 50]],
+      2: [[28, 28], [72, 72]],
+      3: [[28, 28], [50, 50], [72, 72]],
+      4: [[28, 28], [72, 28], [28, 72], [72, 72]],
+      5: [[28, 28], [72, 28], [50, 50], [28, 72], [72, 72]],
+      6: [[28, 24], [72, 24], [28, 50], [72, 50], [28, 76], [72, 76]],
+    };
+    const circles = (map[f] || map[1]).map(([cx, cy]) => `<circle cx="${cx}" cy="${cy}" r="10.5" fill="${pipColor}" />`).join('');
+    return `<svg viewBox="0 0 100 100" class="die-pips-svg" aria-hidden="true">${circles}</svg>`;
+  }
+
+  function playDiceSequence(opts, onDone) {
+    const stage = document.getElementById('dice-stage-overlay');
+    if (!battle || !stage) { if (onDone) onDone(); return; }
+    const bRef = battle;
+    if (battle.diceTimer) { clearTimeout(battle.diceTimer); battle.diceTimer = null; }
+    const isChaos = !!opts.isChaos;
+    const isCurse666 = !!(opts.roll && opts.roll.combo && opts.roll.combo.id === 'curse_666');
+    const reduced = !!state.fxReduced;
+    const baseMs = reduced ? 200 : isCurse666 ? 1150 : isChaos ? 920 : opts.compact ? 560 : 650;
+
+    stage.classList.remove('hidden');
+    playSfx(isCurse666 ? 'curse666' : 'diceRoll');
+
+    const buildCube = (face, def, upg = 0, extraCls = '', idx = 0) => {
+      const cls = def ? def.cssCls : 'die-chaos';
+      const pip = def ? def.pipColor : '#fff4d6';
+      const upgCls = upg >= 5 ? 'upg-5' : upg >= 3 ? 'upg-3' : '';
+      return `<div class="die-cube ${cls} ${upgCls} ${extraCls}" style="--d-idx:${idx}">${renderDiePipsSvg(face, pip)}</div>`;
+    };
+
+    if (isChaos) {
+      const fx = opts.chaosEffect || { face: 1, name: 'Caos', desc: '' };
+      stage.innerHTML = `<div class="dice-stage-card is-chaos">
+        <div class="dice-stage-title">🎲 DADO DEL CAOS · ${esc(fx.name)}</div>
+        <div class="dice-cubes-row">${buildCube(fx.face, null, 0, 'die-chaos-big rolling', 0)}</div>
+        <div class="dice-stage-sub">${esc(opts.sub || fx.desc)}</div>
+      </div>`;
+    } else if (opts.compact) {
+      const eRoll = opts.enemyRoll;
+      const pRoll = opts.playerRoll;
+      const eCubes = eRoll ? eRoll.faces.map((f, i) => buildCube(f, eRoll.dice[i]?.def, eRoll.dice[i]?.upg || 0, 'die-sm rolling', i)).join('') : '';
+      const pCubes = pRoll ? pRoll.faces.map((f, i) => buildCube(f, pRoll.dice[i]?.def, pRoll.dice[i]?.upg || 0, 'die-sm rolling', i)).join('') : '';
+      stage.innerHTML = `<div class="dice-stage-card is-compact">
+        <div class="dice-vs-row">
+          <div class="dice-side"><span class="ds-lbl">Rival ×${(eRoll?.diceMult || 1).toFixed(2)}</span><div class="dice-cubes-row">${eCubes}</div></div>
+          <span class="dice-vs-mid">⚔</span>
+          <div class="dice-side"><span class="ds-lbl">🛡 -${Math.round((pRoll?.defMit || 0) * 100)}%</span><div class="dice-cubes-row">${pCubes}</div></div>
+        </div>
+        ${opts.sub ? `<div class="dice-stage-sub">${esc(opts.sub)}</div>` : ''}
+      </div>`;
+    } else {
+      const r = opts.roll;
+      const cubes = r.faces.map((f, i) => buildCube(f, r.dice[i]?.def, r.dice[i]?.upg || 0, isCurse666 ? 'die-curse-666 rolling' : 'rolling', i)).join('');
+      const comboLbl = r.combo ? ` · ${r.combo.curse ? '💀 ' : '✨ '}${r.combo.name}` : '';
+      const penHtml = isCurse666
+        ? `<div class="die-penalty-drop">${buildCube(r.penaltyRoll, null, 0, 'die-chaos-big', 0)}<span>-${Math.round(r.curseHpPct * 100)}% HP MÁX</span></div>`
+        : '';
+      stage.innerHTML = `<div class="dice-stage-card ${isCurse666 ? 'is-curse' : r.combo && !r.combo.curse ? 'is-combo' : ''}">
+        <div class="dice-stage-title">${esc(opts.title || '🎲 TIRADA')} · ×${r.diceMult.toFixed(2)}${esc(comboLbl)}</div>
+        <div class="dice-cubes-row">${cubes}</div>
+        ${penHtml}
+        ${opts.sub ? `<div class="dice-stage-sub">${esc(opts.sub)}</div>` : ''}
+      </div>`;
+    }
+
+    // Lock-in visual flash
+    const lockDelay = reduced ? 60 : Math.min(340, Math.round(baseMs * 0.48));
+    setTimeout(() => {
+      if (battle !== bRef || !stage.isConnected) return;
+      stage.querySelectorAll('.die-cube.rolling').forEach((el) => el.classList.remove('rolling'));
+    }, lockDelay);
+
+    battle.diceTimer = setTimeout(() => {
+      if (battle !== bRef) return;
+      battle.diceTimer = null;
+      stage.innerHTML = '';
+      stage.classList.add('hidden');
+      if (onDone) onDone();
+    }, baseMs);
+  }
+
+  function applyEnemyCurseIfNeeded(gym, eRoll) {
+    if (!battle || !eRoll || !eRoll.combo) return '';
+    if (eRoll.combo.id === 'curse_666') {
+      const penDmg = Math.max(1, Math.round(battle.enemyMaxHp * eRoll.curseHpPct));
+      battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+      battle.enemyHp = Math.max(1, battle.enemyHp - penDmg);
+      state.stats.curses666 = (state.stats.curses666 || 0) + 1;
+      playSfx('curse666');
+      return ` · 💀 6-6-6 Rival -${penDmg}`;
+    }
+    if (eRoll.combo.id === 'curse_111') {
+      battle.enemyConfusedTurns = 1;
+      state.stats.curses111 = (state.stats.curses111 || 0) + 1;
+      return ' · 😵 Rival 1-1-1';
+    }
+    return '';
+  }
+
   function startBattle(gymId, mode = 'gym') {
     const isEndless = mode === 'endless';
     const gym = resolveEncounter(gymId, mode);
@@ -1821,10 +2146,12 @@
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const rates = computeRates();
     const hb = getHeroBonuses();
+    const prof = getEnemyCombatProfile(gym, isEndless ? 'endless' : mode, 1);
+    const hasDragonWard = prof.potentials.includes('dragon_ward');
     const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult * 1.15);
-    const pMax = Math.min(7, (gym.postureMax || (gym.shield ? 5 : 3)) + (mode === 'subboss' ? 0 : 1));
+    const pMax = Math.min(8, (gym.postureMax || (gym.shield ? 5 : 3)) + (mode === 'subboss' ? 0 : 1) + (hasDragonWard ? 1 : 0));
 
-    const rematchMult = mode === 'gym' ? (1 + Math.max(0, state.badges.length - gym.order) * 0.10) : (isEndless ? 0.92 : 1.0);
+    const rematchMult = mode === 'gym' ? (1 + Math.max(0, state.badges.length - gym.order) * 0.10) : (isEndless ? (prof.waveConfig ? prof.waveConfig.hpMult : 0.92) : 1.0);
     const pacingMult = mode === 'subboss' ? 1.45 : mode === 'specialist' ? 1.55 : isEndless ? 1.35 : 1.65;
     const enemyMaxHp = Math.round(gym.hp * rematchMult * pacingMult);
     battle = {
@@ -1888,6 +2215,13 @@
       lastHandIds: [],
       npcDuel: { plan: [], placed: 0, thresholds: [], revealed: false, outcome: null, note: '' },
       npcResolveTimer: null,
+      diceTimer: null,
+      enemyDice: prof.dice,
+      enemyPotentials: prof.potentials,
+      playerConfusedTurns: 0,
+      enemyConfusedTurns: 0,
+      enemyToneEchoArmed: false,
+      playerYinYangGuard: false,
       hand: [],
       dealKey: 0,
       finished: null, // 'win' | 'lose'
@@ -1977,13 +2311,19 @@
     recordQuestProgress('wave', 1);
     const nextGym = buildTournamentWaveEncounter(battle.wave, battle.gymId);
     if (battle.npcResolveTimer) { clearTimeout(battle.npcResolveTimer); battle.npcResolveTimer = null; }
-    const scale = 1 + (battle.wave - 1) * 0.14;
-    const pMax = Math.min(7, (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0));
+    if (battle.diceTimer) { clearTimeout(battle.diceTimer); battle.diceTimer = null; }
+    const wProf = getEnemyCombatProfile(nextGym, 'endless', battle.wave);
+    const wc = wProf.waveConfig;
+    const pMax = Math.min(8, (nextGym.postureMax || 4) + (wc ? wc.postureBonus : 0) + (wProf.potentials.includes('dragon_ward') ? 1 : 0));
     battle.gymId = nextGym.id;
     battle.encounter = nextGym;
     battle.regionId = nextGym.regionId || 'lan';
     battle.noAids = !!nextGym.noAids;
-    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * scale * 1.35);
+    battle.enemyDice = wProf.dice;
+    battle.enemyPotentials = wProf.potentials;
+    battle.enemyConfusedTurns = 0;
+    battle.enemyToneEchoArmed = false;
+    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * (wc ? wc.hpMult : 1) * 1.35);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
     battle.posture = pMax;
@@ -2210,10 +2550,11 @@
         : battle.isLeague
           ? 0.13
           : battle.mode === 'endless'
-            ? Math.max(0.14, 0.28 - (battle.wave || 1) * 0.02)
+            ? (DATA.getEndlessWaveConfig ? DATA.getEndlessWaveConfig(battle.wave || 1).mistakeRate : Math.max(0.06, 0.34 - ((battle.wave || 1) - 1) * 0.024))
             : 0.20;
+    if (hasEnemyPotential('cold_mind')) rate -= 0.06;
     if (battle.enemyHp < battle.enemyMaxHp * 0.35) rate += 0.08;
-    return Math.min(0.55, rate);
+    return Math.max(0.05, Math.min(0.55, rate));
   }
 
   function resetNpcDuelState(gym, mission) {
@@ -2593,7 +2934,14 @@
       showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
     }
     showBossSpeech([{ vi: 'Không thể', es: '¡no puede' }, { vi: 'nào…!', es: 'ser!' }], { stepMs: 220, holdMs: 1700 });
-    toast('💥 ¡QUIEBRE! Rival aturdido 1 turno · ×2 daño · +2⚡');
+    if (hasEnemyPotential('dragon_ward')) {
+      const wardBonus = Math.max(20, Math.round((gym.rewardDong || 120) * 0.20));
+      state.dong += wardBonus;
+      updateHud();
+      toast(`💥 ¡QUIEBRE! Escama rota +${wardBonus} ₫ · ×2 daño · +2⚡`);
+    } else {
+      toast('💥 ¡QUIEBRE! Rival aturdido 1 turno · ×2 daño · +2⚡');
+    }
     persist();
   }
 
@@ -2616,6 +2964,87 @@
         document.querySelectorAll('.dmg-pop, .battle-vfx, .eff-banner, .coin-burst').forEach((el) => el.remove());
       }
     }, 900);
+  }
+
+  function triggerInvalidFusionChaos(gym, playedIds) {
+    if (!battle || battle.finished) return;
+    const bRef = battle;
+    const turnRef = battle.turn;
+    battle.busyAction = true;
+    battle.mistakesInBattle += 1;
+    state.stats.mistakes += 1;
+    state.stats.chaosRolls = (state.stats.chaosRolls || 0) + 1;
+    playedIds.forEach(markMissedCard);
+    if (hasEnemyPotential('tone_echo')) battle.enemyToneEchoArmed = true;
+
+    const face = 1 + Math.floor(Math.random() * 6);
+    const fx = (DATA.CHAOS_DIE_EFFECTS && DATA.CHAOS_DIE_EFFECTS[face - 1]) || { face, id: 'reduced', name: 'Daño Reducido', dmgMult: 0.45, desc: '45% daño base' };
+    const avgPwr = playedIds.reduce((sum, id) => sum + getCardPower(id, true), 0) / Math.max(1, playedIds.length);
+    const hasHex = hasEnemyPotential('hex_mirror');
+
+    playDiceSequence({ isChaos: true, chaosEffect: fx, sub: fx.desc }, () => {
+      if (battle !== bRef || battle.finished) return;
+      battle.busyAction = false;
+
+      if (face === 1) {
+        battle.streak = 0;
+        if (battle.enemyHp < battle.enemyMaxHp * 0.85) {
+          const healPct = hasHex ? 0.08 : 0.06;
+          const healAmt = Math.max(8, Math.round(battle.enemyMaxHp * healPct));
+          battle.enemyHp = Math.min(battle.enemyMaxHp, battle.enemyHp + healAmt);
+          triggerFx(`+${healAmt} HP`, 'enemy', null, '🔄 ¡EFECTO CONTRARIO!', 'enemy', null);
+          toast(`🎲 Caos 1: ¡Efecto contrario! El rival se cura +${healAmt} HP.`);
+        } else {
+          const refDmg = Math.max(5, Math.round((gym.enemyAtk || 14) * 0.75));
+          battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+          battle.playerHp = Math.max(1, battle.playerHp - refDmg);
+          animateSpriteHit('player-sprite', true);
+          triggerFx(`-${refDmg}`, 'enemy', 'slash', '🔄 ¡REFLEJO!', 'enemy', null);
+          toast(`🎲 Caos 1: ¡Te sale el tiro por la culata! -${refDmg} HP.`);
+        }
+      } else if (face === 2) {
+        const dmg = Math.max(1, Math.round(avgPwr * 0.10));
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        battle.streak = 0;
+        battle.playerConfusedTurns = hasHex ? 2 : 1;
+        animateSpriteHit('enemy-sprite', false);
+        triggerFx(`-${dmg}`, 'enemy', null, '😵 ¡CONFUSIÓN!', '', null);
+        toast(`🎲 Caos 2: ¡Confusión! -1 a tus dados por ${battle.playerConfusedTurns} turno(s).`);
+      } else if (face === 3) {
+        const dmg = Math.max(2, Math.round(avgPwr * 0.20));
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        animateSpriteHit('enemy-sprite', false);
+        triggerFx(`-${dmg}`, 'shield', null, 'DAÑO MINIMIZADO (20%)', '', null);
+        toast(`🎲 Caos 3: Daño minimizado (-${dmg}).`);
+      } else if (face === 4) {
+        const dmg = Math.max(4, Math.round(avgPwr * 0.45));
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        animateSpriteHit('enemy-sprite', false);
+        triggerFx(`-${dmg}`, '', 'slash', 'DAÑO REDUCIDO (45%)', '', null);
+        toast(`🎲 Caos 4: Daño reducido (-${dmg}).`);
+      } else if (face === 5) {
+        const dmg = Math.max(5, Math.round(avgPwr * 0.65));
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        const targets = getMissionTargetIds(battle.mission);
+        if (targets.length) battle.lanternTargetId = targets[0];
+        animateSpriteHit('enemy-sprite', false);
+        triggerFx(`-${dmg}`, 'eff', 'slash', '✨ CHISPA + PISTA', 'fusion', null);
+        toast('🎲 Caos 5: ¡Chispa caótica! 1.ª carta correcta iluminada.');
+      } else {
+        const dmg = Math.max(6, Math.round(avgPwr * 0.85));
+        battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
+        animateSpriteHit('enemy-sprite', false);
+        triggerFx(`-${dmg}`, 'eff', 'slash', '🍀 GOLPE AFORTUNADO', 'fusion', null);
+        toast('🎲 Caos 6: ¡Suerte! 85% daño (sin crítico ni postura).');
+      }
+
+      if (checkVictory(gym)) return;
+      if (battle.energy <= 0) {
+        setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 480);
+      } else {
+        patchBattleUI();
+      }
+    });
   }
 
   function submitBattleAttack() {
@@ -2657,21 +3086,7 @@
       battle.slots = [];
 
       if (!exact) {
-        // Gentle fizzle (no harsh quiz death spiral!)
-        battle.mistakesInBattle += 1;
-        state.stats.mistakes += 1;
-        playedIds.forEach(markMissedCard);
-        battle.playerHp = Math.max(1, battle.playerHp - 5);
-        playSfx('error');
-        haptic([25, 25]);
-        animateSpriteHit('player-sprite', true);
-        triggerFx('Fallo -5', 'enemy', null, 'SIN RECETA', '');
-        toast('⚠️ Esas cartas no forman una frase válida. Prueba otro orden.');
-        if (battle.energy <= 0) {
-          setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 520);
-        } else {
-          patchBattleUI();
-        }
+        triggerInvalidFusionChaos(gym, playedIds);
         return;
       }
 
@@ -2710,26 +3125,47 @@
         battle.npcDuel.note = boardNoteF;
         playSfx('cardFlip');
       }
-      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult * boardDmgMultF);
-      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0);
+      const pRollF = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive });
+      if (battle.playerConfusedTurns > 0) battle.playerConfusedTurns -= 1;
+      if (pRollF.combo && !pRollF.combo.curse) state.stats.diceCombos = (state.stats.diceCombos || 0) + 1;
+      if (pRollF.combo && pRollF.combo.id === 'curse_666') {
+        state.stats.curses666 = (state.stats.curses666 || 0) + 1;
+        const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollF.curseHpPct));
+        battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+        battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+      } else if (pRollF.combo && pRollF.combo.id === 'curse_111') {
+        state.stats.curses111 = (state.stats.curses111 || 0) + 1;
+        battle.playerConfusedTurns = 1;
+      }
+      if (pRollF.combo && pRollF.combo.healPct) {
+        battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + Math.round(battle.playerMaxHp * pRollF.combo.healPct));
+      }
+      if (pRollF.combo && pRollF.combo.grantGuard30) battle.playerYinYangGuard = true;
+      if (pRollF.combo && pRollF.combo.energyBonus) battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + pRollF.combo.energyBonus);
+      const is111F = !!(pRollF.combo && pRollF.combo.id === 'curse_111');
+      const diceCritF = (isMissionHit || !!resonanceTone) ? (1 + pRollF.critBonus) : 1.0;
+      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult * boardDmgMultF * pRollF.diceMult * (1 + pRollF.fusionBonus + pRollF.dmgBonus) * diceCritF);
+      const postureDmg = is111F ? 0 : exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0) + (pRollF.combo?.postureBonus || 0) + pRollF.highPosture;
       const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
       const mainToneInfo = DATA.TONES[tones[0] || 'ngang'] || { name: 'Ngang', glowColor: '#ffd24c' };
       const speechMode = getSpeechMode(gym);
 
       battle.busyAction = true;
-      battle.cinemaOpen = true;
       battle.lastWinningPhrase = exact.vi;
       playedIds.forEach((id) => (CARDS_MAP[id].tones || []).forEach((t) => battle.tonesUsedInExchange.push(t)));
       if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
-      playToneAttackSfx(tones[0] || 'ngang');
-      playNeuralAudio(exact.audio, 1.0, null, exact.vi);
-      haptic(isMissionHit ? [25, 20, 45] : 22);
-      pauseAtbBrief(2400);
+      pauseAtbBrief(3000);
       patchBattleUI();
 
       let fusionOneMoreMsg = '';
       let fusionHitCoins = 0;
-      FX.playAttackCinema({
+      const launchFusionCinema = () => {
+        if (battle !== bRef || battle.finished) return;
+        battle.cinemaOpen = true;
+        playToneAttackSfx(tones[0] || 'ngang');
+        playNeuralAudio(exact.audio, 1.0, null, exact.vi);
+        haptic(isMissionHit ? [25, 20, 45] : 22);
+        FX.playAttackCinema({
         hero: getEquippedHero(),
         gym,
         cards: playedIds.map((id) => CARDS_MAP[id]).filter(Boolean),
@@ -2762,7 +3198,7 @@
           battle.chiliActive = false;
           grantRecipeMasteryXp(exact.id);
 
-          if ((isMissionHit || hasWeak) && !battle.oneMoreUsed) {
+          if ((isMissionHit || hasWeak) && !is111F && !battle.oneMoreUsed) {
             battle.oneMoreUsed = true;
             battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
             fusionOneMoreMsg = ' · ⚡¡1 MORE!';
@@ -2770,8 +3206,8 @@
 
           animateSpriteHit('enemy-sprite', false);
           FX.burstArena(true, resonanceTone ? ['#ff4da0', '#ffd24c', '#38e6b4'] : ['#ffd24c', '#38e6b4', '#fff6d9'], 24);
-          fusionHitCoins = rewardHitCoins(playedIds, (isMissionHit ? 1.45 : 1.15) * (rt.cur.coinMult || 1));
-          chargeOverdrive(isMissionHit ? 38 : 28);
+          fusionHitCoins = rewardHitCoins(playedIds, (isMissionHit ? 1.45 : 1.15) * (rt.cur.coinMult || 1) * (1 + pRollF.coinBonus));
+          chargeOverdrive(Math.round((isMissionHit ? 38 : 28) * (1 + pRollF.odBonus)));
           const bannerBaseF = isMissionHit ? '¡CRÍTICO FRASE!' : specHitF ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
           const banner = boardNoteF ? `${bannerBaseF} · ${boardNoteF}` : bannerBaseF;
           triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${fusionOneMoreMsg}`, 'fusion', fusionHitCoins > 0 ? `+${fusionHitCoins} ₫` : null);
@@ -2818,6 +3254,8 @@
           }
         },
       });
+      };
+      playDiceSequence({ title: '🎲 FUSIÓN', roll: pRollF, sub: pRollF.combo ? pRollF.combo.desc : '' }, launchFusionCinema);
       return;
     }
 
@@ -2850,6 +3288,27 @@
       battle.npcDuel.note = boardNoteS;
       playSfx('cardFlip');
     }
+    const pRollS = rollDicePool(getPlayerEquippedDice(), { confused: battle.playerConfusedTurns > 0, guardActive: battle.guardActive });
+    if (battle.playerConfusedTurns > 0) battle.playerConfusedTurns -= 1;
+    if (pRollS.combo && !pRollS.combo.curse) state.stats.diceCombos = (state.stats.diceCombos || 0) + 1;
+    if (pRollS.combo && pRollS.combo.id === 'curse_666') {
+      state.stats.curses666 = (state.stats.curses666 || 0) + 1;
+      const penDmg = Math.max(1, Math.round(battle.playerMaxHp * pRollS.curseHpPct));
+      battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+      battle.playerHp = Math.max(1, battle.playerHp - penDmg);
+    } else if (pRollS.combo && pRollS.combo.id === 'curse_111') {
+      state.stats.curses111 = (state.stats.curses111 || 0) + 1;
+      battle.playerConfusedTurns = 1;
+    }
+    if (pRollS.combo && pRollS.combo.healPct) {
+      battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + Math.round(battle.playerMaxHp * pRollS.combo.healPct));
+    }
+    if (pRollS.combo && pRollS.combo.grantGuard30) battle.playerYinYangGuard = true;
+    if (pRollS.combo && pRollS.combo.energyBonus) battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + pRollS.combo.energyBonus);
+    const is111S = !!(pRollS.combo && pRollS.combo.id === 'curse_111');
+    const effShielded = isShielded && !(pRollS.combo && pRollS.combo.pierceShield);
+    const bronzeMult = hasEnemyPotential('bronze_seal') ? 0.85 : 1.0;
+    const diceCritS = (isMissionHit || hasWeak) ? (1 + pRollS.critBonus) : 1.0;
     const pwr = getCardPower(cid, true);
     const dmg = Math.max(8, Math.round(
       (pwr + rates.atkBonus * 0.55)
@@ -2862,28 +3321,34 @@
       * chiliMult
       * hbAtk.atkMult
       * (gym.specialty && Array.isArray(gym.specialty.bonusTones) && ((card.tones || []).some((t) => gym.specialty.bonusTones.includes(t))) ? 1.2 : 1.0)
-      * (isShielded ? 0.38 : 1.0)
+      * (effShielded ? 0.38 : 1.0)
       * boardDmgMultS
+      * bronzeMult
+      * pRollS.diceMult
+      * (1 + pRollS.dmgBonus)
+      * diceCritS
     ));
     const specHitS = !!(gym.specialty && Array.isArray(gym.specialty.bonusTones) && (card.tones || []).some((t) => gym.specialty.bonusTones.includes(t)));
-    const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0);
+    const postureDmg = (effShielded || is111S) ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0) + (pRollS.combo?.postureBonus || 0) + pRollS.highPosture;
     const mainTone = (card.tones && card.tones[0]) || 'ngang';
     const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
     const cardForge = getCardForgeTier(cid);
     const speechMode = getSpeechMode(gym);
 
     battle.busyAction = true;
-    battle.cinemaOpen = true;
     battle.lastWinningPhrase = card.vi;
     (card.tones || []).forEach((t) => battle.tonesUsedInExchange.push(t));
     if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
-    playToneAttackSfx(mainTone);
-    playNeuralAudio(card.audio, 1.0, null, card.vi);
-    haptic(isMissionHit || hasWeak ? [18, 16, 30] : 14);
-    pauseAtbBrief(1900);
+    pauseAtbBrief(2500);
     patchBattleUI();
 
-    FX.playAttackCinema({
+    const launchSingleCinema = () => {
+      if (battle !== bRef || battle.finished) return;
+      battle.cinemaOpen = true;
+      playToneAttackSfx(mainTone);
+      playNeuralAudio(card.audio, 1.0, null, card.vi);
+      haptic(isMissionHit || hasWeak ? [18, 16, 30] : 14);
+      FX.playAttackCinema({
       hero: getEquippedHero(),
       gym,
       cards: [card],
@@ -2913,16 +3378,16 @@
         battle.chiliActive = false;
 
         let oneMoreMsg = '';
-        if ((isMissionHit || hasWeak) && !battle.oneMoreUsed) {
+        if ((isMissionHit || hasWeak) && !is111S && !battle.oneMoreUsed) {
           battle.oneMoreUsed = true;
           battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
           oneMoreMsg = ' · ⚡¡1 MORE!';
         }
 
         animateSpriteHit('enemy-sprite', false);
-        FX.burstArena(true, [toneColor, '#fff6d9'], isShielded ? 10 : 18);
-        const hitCoins = rewardHitCoins([cid], isMissionHit ? 1.35 : 1.0);
-        chargeOverdrive(isMissionHit ? 26 : 18);
+        FX.burstArena(true, [toneColor, '#fff6d9'], effShielded ? 10 : 18);
+        const hitCoins = rewardHitCoins([cid], (isMissionHit ? 1.35 : 1.0) * (1 + pRollS.coinBonus));
+        chargeOverdrive(Math.round((isMissionHit ? 26 : 18) * (1 + pRollS.odBonus)));
         const bannerBaseS = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : specHitS ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : '';
         const banner = [bannerBaseS, boardNoteS].filter(Boolean).join(' · ') || null;
         triggerFx(isShielded ? `🛡 -${dmg}` : `-${dmg}`, isShielded ? 'shield' : '', 'slash', banner ? `${banner}${oneMoreMsg}` : (oneMoreMsg ? oneMoreMsg.slice(3) : null), isMissionHit || resonanceTone ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
@@ -2971,6 +3436,8 @@
         }
       },
     });
+    };
+    playDiceSequence({ title: '🎲 ATAQUE', roll: pRollS, sub: pRollS.combo ? pRollS.combo.desc : (hasEnemyPotential('bronze_seal') ? 'Sello de Bronce rival (-15% 1 carta)' : '') }, launchSingleCinema);
   }
 
   function endPlayerAssault() {
@@ -3026,11 +3493,19 @@
       playNeuralAudio(CARDS_MAP[firstGood.cardId].audio, 1.0, null, CARDS_MAP[firstGood.cardId].vi);
     }
 
-    let raw = Math.max(7, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (0.55 + npcGood * 0.18)));
+    const eRollC = rollDicePool(battle.enemyDice, { loadedDice: hasEnemyPotential('loaded_dice'), imperialAura: hasEnemyPotential('imperial_aura'), confused: battle.enemyConfusedTurns > 0, isEnemy: true });
+    if (battle.enemyConfusedTurns > 0) battle.enemyConfusedTurns -= 1;
+    const pDefC = rollDicePool(getPlayerEquippedDice(), { guardActive: battle.guardActive });
+    const echoMultC = battle.enemyToneEchoArmed ? 1.2 : 1.0;
+    battle.enemyToneEchoArmed = false;
+    const eCurseC = applyEnemyCurseIfNeeded(gym, eRollC);
+    let raw = Math.max(7, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (0.55 + npcGood * 0.18) * eRollC.diceMult * echoMultC * (1 - pDefC.defMit)));
+    if (battle.playerYinYangGuard) { raw = Math.max(3, Math.round(raw * 0.7)); battle.playerYinYangGuard = false; }
     if (battle.guardActive) {
       raw = Math.max(3, Math.round(raw * 0.4));
       battle.guardActive = false;
     }
+    playDiceSequence({ compact: true, enemyRoll: eRollC, playerRoll: pDefC, sub: `Contraataque${eCurseC}` });
     battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
     battle.playerHp = Math.max(0, battle.playerHp - raw);
     battle.streak = 0;
@@ -3143,12 +3618,21 @@
 
     const m = battle.mission;
     const isRecipe = m && m.kind === 'recipe' && m.recipe;
-    let raw = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isRecipe ? 1.05 : 0.85) * pBoardMult));
+    const eRollN = rollDicePool(battle.enemyDice, { loadedDice: hasEnemyPotential('loaded_dice'), imperialAura: hasEnemyPotential('imperial_aura'), confused: battle.enemyConfusedTurns > 0, isEnemy: true });
+    if (battle.enemyConfusedTurns > 0) battle.enemyConfusedTurns -= 1;
+    const pDefN = rollDicePool(getPlayerEquippedDice(), { guardActive: battle.guardActive });
+    const echoMultN = battle.enemyToneEchoArmed ? 1.2 : 1.0;
+    battle.enemyToneEchoArmed = false;
+    const eCurseN = applyEnemyCurseIfNeeded(gym, eRollN);
+    let raw = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isRecipe ? 1.05 : 0.85) * pBoardMult * eRollN.diceMult * echoMultN * (1 - pDefN.defMit)));
+    if (battle.playerYinYangGuard) { raw = Math.max(4, Math.round(raw * 0.7)); battle.playerYinYangGuard = false; note = `${note} · ☯`; }
     if (battle.guardActive) {
       raw = Math.max(4, Math.round(raw * 0.4));
       battle.guardActive = false;
       note = `${note} · 🛡 Guardia`;
     }
+    if (eCurseN) note = `${note}${eCurseN}`;
+    playDiceSequence({ compact: true, enemyRoll: eRollN, playerRoll: pDefN, sub: `Rival ×${eRollN.diceMult.toFixed(2)} vs 🛡 -${Math.round(pDefN.defMit * 100)}%` });
 
     npcDuel.outcome = 'hit';
     npcDuel.note = note;
@@ -3418,7 +3902,13 @@
 
     // Missed or Timed Out!
     FX.resolveClash(false);
-    const dmgTaken = Math.max(6, Math.round(rawEnemyDmg * (battle.guardActive ? 0.42 : 1.0)));
+    if (hasEnemyPotential('tone_echo')) battle.enemyToneEchoArmed = true;
+    const eRollCl = rollDicePool(battle.enemyDice, { loadedDice: hasEnemyPotential('loaded_dice'), imperialAura: hasEnemyPotential('imperial_aura'), confused: battle.enemyConfusedTurns > 0, isEnemy: true });
+    const pDefCl = rollDicePool(getPlayerEquippedDice(), { guardActive: battle.guardActive });
+    applyEnemyCurseIfNeeded(gym, eRollCl);
+    let dmgTaken = Math.max(5, Math.round(rawEnemyDmg * (battle.guardActive ? 0.42 : 1.0) * eRollCl.diceMult * (1 - pDefCl.defMit)));
+    if (battle.playerYinYangGuard) { dmgTaken = Math.max(4, Math.round(dmgTaken * 0.7)); battle.playerYinYangGuard = false; }
+    playDiceSequence({ compact: true, enemyRoll: eRollCl, playerRoll: pDefCl, sub: 'Choque fallado' });
     battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
     battle.playerHp = Math.max(0, battle.playerHp - dmgTaken);
     battle.streak = 0;
@@ -3524,7 +4014,8 @@
       const bellSlow = 1 + (state.relics.goldBell || 0) * 0.14;
       const diffAddSec = state.difficulty === 'aprendiz' ? 4 : state.difficulty === 'maestro' ? -2.5 : 0;
       const phaseSpeedMult = battle.phase2Active ? 0.88 : 1.0;
-      const effectiveSec = Math.max(8.5, ((gym.atbSec || 14) + 5 + diffAddSec) * bellSlow * phaseSpeedMult);
+      const tigerMult = (hasEnemyPotential('tiger_pulse') && battle.enemyHp < battle.enemyMaxHp * 0.5) ? 0.88 : 1.0;
+      const effectiveSec = Math.max(5.8, ((gym.atbSec || 14) + 5 + diffAddSec) * bellSlow * phaseSpeedMult * tigerMult);
       battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
       if (fill) {
         fill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
@@ -3599,6 +4090,11 @@
       if (battle.mode === 'endless') {
         playKoSwell();
         FX.confetti(34);
+        if (battle.wave % 5 === 0) {
+          const ingId = battle.wave >= 15 ? 'ingot_dragon' : battle.wave >= 10 ? 'ingot_gold' : battle.wave >= 5 ? 'ingot_silver' : 'ingot_copper';
+          state.materials[ingId] = (state.materials[ingId] || 0) + 1;
+          toast(`👑 ¡Jefe de Oleada ${battle.wave}! +1 ${MATERIALS_MAP[ingId]?.name || ingId}`);
+        }
         if (battle.wave % 2 === 0) {
           battle.choosingBlessing = true;
           const pool = [...DATA.ENDLESS_BLESSINGS];
@@ -4003,6 +4499,7 @@
             const sm = SUBMAPS_MAP[selGym.id];
             const prog = getSubmapProgress(sm);
             return `<div class="boss-drawer-sub">${esc(selGym.city)} · Etapas ${prog.done}/${prog.total} · ${weakInfo ? `Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
+            ${renderBossLoadoutChips(selGym, 'gym')}
             ${sm ? `<div class="boss-drawer-lore">${esc(sm.vocabFocus)}</div>` : ''}`;
           })()}
           ${!selUnlocked && selGate.checks.length ? `
@@ -4129,6 +4626,7 @@
             <span class="chip ${sel.st.kind === 'gym' ? 'chip-danger' : sel.st.kind === 'specialist' ? 'chip-gold' : 'chip-jade'}">${sel.st.kind === 'gym' ? 'MIXTO · SIN AYUDAS' : sel.st.kind === 'specialist' ? 'ESPECIALISTA' : 'PRÁCTICA'}</span>
           </div>
           <div class="boss-drawer-sub">${esc(sel.enc.city)} · ATB ${sel.enc.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
+          ${renderBossLoadoutChips(sel.enc, sel.st.kind === 'gym' ? 'gym' : sel.st.kind === 'specialist' ? 'specialist' : 'subboss')}
           <div class="boss-drawer-lore">${sel.st.kind === 'gym'
             ? 'Prueba mixta inversa (ES→VI) sin ayudas ni audio: lee tu intención en español y forma el vietnamita con cartas en blanco.'
             : sel.st.kind === 'specialist'
@@ -4186,6 +4684,7 @@
                   ${ing ? `<span class="chip mat-drop-chip"><img src="${esc(ing.img)}" alt="" />+${b.rewardIngotQty || 1}</span>` : ''}
                   ${cleared ? `<span class="chip chip-jade">✓ ${wins}v</span>` : ''}
                 </div>
+                ${renderBossLoadoutChips(b, 'league')}
               </div>
             </div>
             <div class="league-card-actions">
@@ -4469,6 +4968,7 @@
 
           <div id="battle-fx-overlay"></div>
           <div class="npc-throw-stage" id="npc-throw-stage" aria-hidden="true"></div>
+          <div class="dice-stage-overlay hidden" id="dice-stage-overlay" aria-live="polite"></div>
           <div id="battle-combo-ribbon"></div>
         </div>
 
@@ -4600,7 +5100,12 @@
     if (eStatus) {
       const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
       const weakTag = weakInfo && !battle.noAids ? `<span class="fh-tag weak-tag">Débil ${weakInfo.icon}</span>` : '';
-      eStatus.innerHTML = `${weakTag}${battle.phase2Active ? '<span class="fh-tag phase2">F2</span>' : ''}<span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
+      const diceTag = `<span class="fh-tag dice-hud-tag" title="Dados del rival: ${esc(formatDiceSummary(battle.enemyDice))}">🎲${(battle.enemyDice || []).length}</span>`;
+      const potTags = (battle.enemyPotentials || []).slice(0, 3).map((pid) => {
+        const pot = ENEMY_POTENTIALS_MAP[pid];
+        return pot ? `<span class="fh-tag pot-hud-tag" title="${esc(pot.name)}: ${esc(pot.desc)}">${pot.icon}</span>` : '';
+      }).join('');
+      eStatus.innerHTML = `${weakTag}${battle.phase2Active ? '<span class="fh-tag phase2">F2</span>' : ''}${diceTag}${potTags}<span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
     }
 
     // Player HUD
@@ -4627,7 +5132,8 @@
 
     const pStatus = document.getElementById('player-status');
     if (pStatus) {
-      pStatus.innerHTML = `<span class="fh-tag">⚡ ${battle.energy}/${battle.turnEnergyStart}</span>${battle.guardActive ? '<span class="fh-tag guard-tag">🛡 GUARDIA</span>' : ''}${isDragon ? '<span class="fh-tag streak">🐉 ×1.5</span>' : ''}`;
+      const pDiceTag = `<span class="fh-tag dice-hud-tag" title="Tus dados">🎲${getPlayerEquippedDice().length}</span>`;
+      pStatus.innerHTML = `<span class="fh-tag">⚡ ${battle.energy}/${battle.turnEnergyStart}</span>${pDiceTag}${battle.guardActive ? '<span class="fh-tag guard-tag">🛡</span>' : ''}${battle.playerYinYangGuard ? '<span class="fh-tag guard-tag">☯</span>' : ''}${battle.playerConfusedTurns > 0 ? `<span class="fh-tag conf-tag">😵${battle.playerConfusedTurns}</span>` : ''}${isDragon ? '<span class="fh-tag streak">🐉×1.5</span>' : ''}`;
     }
 
     // Transient FX overlay
@@ -4958,28 +5464,29 @@
     if (ps && promptAudio) ps.onclick = () => { pauseAtbBrief(2500); playNeuralAudio(promptAudio, 0.72, ps, promptFallback); };
 
     const matched = battle.slots.length >= 2 ? findExactRecipe(battle.slots) : null;
+    const isInvalidFusion = battle.slots.length >= 2 && !matched;
     const resTone = battle.slots.length >= 1 ? computeToneSynergy(battle.slots) : null;
     const energyOrbs = Array.from({ length: Math.max(battle.turnEnergyStart, battle.energy) }).map((_, i) =>
       `<span class="e-orb ${i < battle.energy ? 'lit' : ''}">⚡</span>`
     ).join('');
     const maxSlots = 4;
 
-    traySlot.innerHTML = `<div class="fusion-tray ${matched ? 'fusion-ready' : ''}">
+    traySlot.innerHTML = `<div class="fusion-tray ${matched ? 'fusion-ready' : isInvalidFusion ? 'is-invalid' : ''}">
       <div class="tray-head">
-        <span class="tray-status-txt">${matched ? `🔥 ${esc(matched.vi)} (${matched.powerMult}×)` : resTone ? `✨ Res. ${DATA.TONES[resTone].name} ×1.25` : battle.chiliActive ? '🔥 Chile ×2 armado' : 'Libre o Fusión (2–4)'}</span>
+        <span class="tray-status-txt">${matched ? `🔥 ${esc(matched.vi)} (${matched.powerMult}×)` : isInvalidFusion ? '⚠️ Sin frase · 🎲 Dado del Caos' : resTone ? `✨ Res. ${DATA.TONES[resTone].name} ×1.25` : battle.chiliActive ? '🔥 Chile ×2 armado' : 'Libre o Fusión (2–4)'}</span>
         <span class="energy-orbs">${energyOrbs}</span>
       </div>
       <div class="tray-slots" style="grid-template-columns:repeat(${maxSlots},1fr)">
         ${Array.from({ length: maxSlots }).map((_, idx) => {
           const cid = battle.slots[idx];
           if (cid) {
-            return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : ''}" data-remove-slot="${idx}">${esc(CARDS_MAP[cid].vi)}</button>`;
+            return `<button type="button" class="tray-slot filled ${matched ? 'recipe-glow' : isInvalidFusion ? 'invalid-slot' : ''}" data-remove-slot="${idx}">${esc(CARDS_MAP[cid].vi)}</button>`;
           }
           return `<div class="tray-slot">${idx + 1}</div>`;
         }).join('')}
       </div>
       <div class="tray-actions tactical-actions">
-        <button type="button" class="btn btn-arcade btn-sm" id="btn-attack" ${battle.slots.length && !battle.busyAction ? '' : 'disabled'}>${matched ? '🔥 Fusión' : '⚔ Atacar'}</button>
+        <button type="button" class="btn ${isInvalidFusion ? 'btn-crimson' : 'btn-arcade'} btn-sm" id="btn-attack" ${battle.slots.length && !battle.busyAction ? '' : 'disabled'}>${matched ? '🔥 Fusión' : isInvalidFusion ? '🎲 ¡Forzar!' : '⚔ Atacar'}</button>
         <button type="button" class="btn ${battle.guardActive ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-guard" ${battle.guardActive || battle.energy < 1 || battle.busyAction ? 'disabled' : ''}>🛡 ${battle.guardActive ? 'ON' : '1⚡'}</button>
         <button type="button" class="btn btn-soft btn-sm" id="btn-redraw" ${(!battle.dragonTurns && battle.energy < 1) || battle.busyAction ? 'disabled' : ''}>🔄 ${battle.dragonTurns ? '0' : '1⚡'}</button>
         <button type="button" class="btn btn-soft btn-sm" id="btn-end-turn" ${battle.busyAction ? 'disabled' : ''}>Fin →</button>
@@ -5912,6 +6419,7 @@
     if (!recipe) return false;
     const forgeLvl = (state.upgrades && state.upgrades.forge) || 0;
     if (forgeLvl < (recipe.reqForgeLvl || 1)) return false;
+    if (state.badges.length < (recipe.reqBadges || 0)) return false;
     if (state.dong < (recipe.dong || 0)) return false;
     if (state.essence < (recipe.essence || 0)) return false;
     for (const [mid, qty] of Object.entries(recipe.mats || {})) {
@@ -5964,6 +6472,96 @@
     return true;
   }
 
+  function getNextProgressionMilestone() {
+    const b = state.badges.length;
+    const forgeLvl = (state.upgrades && state.upgrades.forge) || 0;
+    const wsLvl = (state.upgrades && state.upgrades.dice_workshop) || 0;
+    const slots = (state.dice && state.dice.slotsUnlocked) || 1;
+    if (b === 0) return '🎯 Próx. meta: Medalla 1 (Hanói) → Forja Nv.2 y 2.ª Ranura de Dado';
+    if (forgeLvl < 2) return '🎯 Próx. meta: Forja Nv.2 → fundir Lingote de Plata y Dado de Plata';
+    if (wsLvl < 1) return '🎯 Próx. meta: Construir Taller de Dados (180₫) → tallar dados y combos';
+    if (slots < 2) return '🎯 Próx. meta: Abrir Ranura 2 (Khay 2) → desbloquea Par del Loto';
+    if (b < 3) return '🎯 Próx. meta: Medalla 3 (Hội An) → Forja Nv.3 y Lingote de Oro';
+    if (slots < 3 && b >= 4) return '🎯 Próx. meta: Abrir Ranura 3 (Khay 3) → Escalera, Trío y riesgo 6-6-6';
+    if (b < 4) return '🎯 Próx. meta: Medalla 4 (Hạ Long) → desbloquear Ranura 3 de Dados';
+    if (b < 5) return '🎯 Próx. meta: Medalla 5 (Huế) → Forja Nv.4 y Lingote Dragón';
+    if (b < 6) return '🎯 Próx. meta: Medalla 6 (Templo) → Liga Dragón y Dado Imperial';
+    return '👑 Meta Suprema: 3× Dado Dragón +5 y conquista el Torneo Infinito';
+  }
+
+  function hasMatsCost(mats) {
+    for (const [mid, qty] of Object.entries(mats || {})) {
+      if ((state.materials[mid] || 0) < qty) return false;
+    }
+    return true;
+  }
+
+  function spendMatsCost(mats) {
+    for (const [mid, qty] of Object.entries(mats || {})) {
+      state.materials[mid] = Math.max(0, (state.materials[mid] || 0) - qty);
+    }
+  }
+
+  function getDiceCraftDongCost(def) {
+    if (!def || !def.craft) return 0;
+    return Math.round(def.craft.dong * getVillageBonuses().diceDiscountMult);
+  }
+
+  function canCraftDie(def) {
+    if (!def || !def.craft) return false;
+    const wsLvl = (state.upgrades && state.upgrades.dice_workshop) || 0;
+    const forgeLvl = (state.upgrades && state.upgrades.forge) || 0;
+    if (wsLvl < (def.reqWorkshop || 0) || forgeLvl < (def.reqForge || 0)) return false;
+    const dongNeed = getDiceCraftDongCost(def);
+    return state.dong >= dongNeed && state.essence >= (def.craft.essence || 0) && hasMatsCost(def.craft.mats);
+  }
+
+  function getDieUpgradeCost(item) {
+    const def = DICE_TYPES_MAP[item.type];
+    if (!def || item.upg >= 5) return null;
+    const lvl = item.upg || 0;
+    const dong = Math.round(def.baseUpgDong * Math.pow(1.85, lvl) * getVillageBonuses().diceDiscountMult);
+    const essence = Math.round((8 + def.tier * 6) * Math.pow(1.5, lvl));
+    const matId = (def.id === 'dice_bamboo' && lvl < 2) ? 'bamboo' : (def.id === 'dice_bamboo' ? 'ingot_copper' : def.upgMat);
+    const matQty = (def.id === 'dice_bamboo' && lvl < 2) ? 8 * (lvl + 1) : (lvl >= 3 ? 2 : 1);
+    return { dong, essence, matId, matQty };
+  }
+
+  function canUpgradeDie(item) {
+    const c = getDieUpgradeCost(item);
+    if (!c) return false;
+    return state.dong >= c.dong && state.essence >= c.essence && (state.materials[c.matId] || 0) >= c.matQty;
+  }
+
+  function getNextDiceSlotDef() {
+    const cur = (state.dice && state.dice.slotsUnlocked) || 1;
+    return (DATA.DICE_SLOT_COSTS || []).find((x) => x.slot === cur + 1) || null;
+  }
+
+  function canUnlockDiceSlot(slotDef) {
+    if (!slotDef) return false;
+    if (slotDef.reqBadge && !state.badges.includes(slotDef.reqBadge)) return false;
+    const dong = Math.round(slotDef.dong * getVillageBonuses().diceDiscountMult);
+    return state.dong >= dong && state.essence >= (slotDef.essence || 0) && hasMatsCost(slotDef.mats);
+  }
+
+  function canUnlockCombo(comboDef) {
+    if (!comboDef || comboDef.alwaysActive || !comboDef.unlock) return false;
+    if ((state.dice.unlockedCombos || []).includes(comboDef.id)) return false;
+    if ((state.dice.slotsUnlocked || 1) < (comboDef.reqSlot || 1)) return false;
+    return state.dong >= (comboDef.unlock.dong || 0) && state.essence >= (comboDef.unlock.essence || 0) && hasMatsCost(comboDef.unlock.mats);
+  }
+
+  function countDiceWorkshopReady() {
+    let n = 0;
+    const nextSlot = getNextDiceSlotDef();
+    if (nextSlot && canUnlockDiceSlot(nextSlot)) n += 1;
+    (DATA.DICE_TYPES || []).forEach((d) => { if (canCraftDie(d)) n += 1; });
+    ((state.dice && state.dice.owned) || []).forEach((it) => { if (canUpgradeDie(it)) n += 1; });
+    (DATA.DICE_COMBOS || []).forEach((c) => { if (canUnlockCombo(c)) n += 1; });
+    return n;
+  }
+
   function renderDojoView(main) {
     const rates = computeRates();
     const vb = getVillageBonuses();
@@ -5982,18 +6580,22 @@
     const selMat = selBld.matId ? MATERIALS_MAP[selBld.matId] : null;
     const selMatRate = selBld.matPerMin && selLvl > 0 ? (selBld.matPerMin * selLvl * vb.matSpeedMult) : (selBld.matPerMin || 0);
     const forgeReadyCount = (DATA.FORGE_RECIPES || []).filter((r) => canCraftRecipe(r)).length;
+    const diceReadyCount = countDiceWorkshopReady();
     const forgeLvl = vb.forgeLvl || 0;
+    const wsLvl = vb.diceWorkshopLvl || 0;
 
     const mapConnections = [
       ['scrolls', 'forge'], ['phin_cart', 'forge'], ['tone_gong', 'forge'],
       ['pho_house', 'forge'], ['lantern_library', 'forge'], ['dragon_sanctuary', 'forge'],
+      ['dice_workshop', 'forge'], ['dice_workshop', 'lantern_library'], ['dice_workshop', 'dragon_sanctuary'],
       ['scrolls', 'tone_gong'], ['phin_cart', 'pho_house'], ['lantern_library', 'dragon_sanctuary'],
     ];
 
     const subTabHtml = `
-      <div class="village-subtabs">
-        <button type="button" class="vsub-btn ${dojoSubTab === 'map' ? 'active' : ''}" data-dsub="map">🗺️ Aldea · Làng</button>
-        <button type="button" class="vsub-btn ${dojoSubTab === 'forge' ? 'active' : ''}" data-dsub="forge">🔥 Forja · Lò Rèn ${forgeReadyCount > 0 ? `<span class="vsub-dot">${forgeReadyCount}</span>` : ''}</button>
+      <div class="village-subtabs three-tabs">
+        <button type="button" class="vsub-btn ${dojoSubTab === 'map' ? 'active' : ''}" data-dsub="map">🗺️ Aldea</button>
+        <button type="button" class="vsub-btn ${dojoSubTab === 'forge' ? 'active' : ''}" data-dsub="forge">🔥 Forja ${forgeReadyCount > 0 ? `<span class="vsub-dot">${forgeReadyCount}</span>` : ''}</button>
+        <button type="button" class="vsub-btn ${dojoSubTab === 'dice' ? 'active' : ''}" data-dsub="dice">🎲 Dados ${diceReadyCount > 0 ? `<span class="vsub-dot">${diceReadyCount}</span>` : ''}</button>
       </div>
     `;
 
@@ -6052,6 +6654,7 @@
               ${selLvl === 0 ? `🔨 Construir (${fmt(selCost)} ₫)` : `⬆ Mejorar a Nv.${selLvl + 1} (${fmt(selCost)} ₫)`}
             </button>
             ${selBld.id === 'forge' ? `<button type="button" class="btn btn-gold btn-sm" id="btn-jump-forge">🔥 Abrir Forja</button>` : ''}
+            ${selBld.id === 'dice_workshop' ? `<button type="button" class="btn btn-gold btn-sm" id="btn-jump-dice">🎲 Abrir Taller</button>` : ''}
           </div>
         </section>
 
@@ -6089,12 +6692,12 @@
           <div class="fb-detail"><strong>Literal:</strong> ${esc(lastPracticeCard.literal)} · <strong>Hablado:</strong> ${esc(lastPracticeCard.spoken)}</div>
         </div>` : ''}
       `;
-    } else {
+    } else if (dojoSubTab === 'forge') {
       bodyHtml = `
         <section class="forge-head-card">
           <div>
             <div class="fhc-title">🔥 Forja del Maestro · Lò Rèn Bậc Thầy</div>
-            <div class="fhc-sub">${forgeLvl > 0 ? `Nivel ${forgeLvl} · Vel. aldea ×${vb.matSpeedMult.toFixed(2)} · Doble forja ${Math.round(vb.doubleCraftChance * 100)}%` : '¡Construye la Forja (75 ₫) en la Aldea para encender el horno!'}</div>
+            <div class="fhc-sub">${forgeLvl > 0 ? `Nivel ${forgeLvl} · Vel. aldea ×${vb.matSpeedMult.toFixed(2)} · Doble forja ${Math.round(vb.doubleCraftChance * 100)}%` : '¡Construye la Forja (90 ₫) en la Aldea para encender el horno!'}</div>
           </div>
           ${forgeLvl === 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btn-go-build-forge">Ir a Aldea</button>` : ''}
         </section>
@@ -6115,7 +6718,9 @@
         <h3 class="section-title" style="font-size:14px;margin:10px 0 6px">Recetas de Fundición · Công Thức Rèn</h3>
         <div class="forge-recipe-list">
           ${(DATA.FORGE_RECIPES || []).map((rec) => {
-            const locked = forgeLvl < (rec.reqForgeLvl || 1);
+            const lockedLvl = forgeLvl < (rec.reqForgeLvl || 1);
+            const lockedBadge = state.badges.length < (rec.reqBadges || 0);
+            const locked = lockedLvl || lockedBadge;
             const can = canCraftRecipe(rec);
             const outImg = rec.out.type === 'material'
               ? MATERIALS_MAP[rec.out.id]?.img
@@ -6138,13 +6743,133 @@
                 </div>
               </div>
               <button type="button" class="btn ${can ? 'btn-arcade' : 'btn-soft'} btn-sm" data-craft-rec="${esc(rec.id)}" ${can ? '' : 'disabled'}>
-                ${locked ? `Forja Nv.${rec.reqForgeLvl}` : '🔥 Forjar'}
+                ${lockedBadge ? `Medalla ${rec.reqBadges}` : lockedLvl ? `Forja Nv.${rec.reqForgeLvl}` : '🔥 Forjar'}
               </button>
             </article>`;
           }).join('')}
         </div>
         <div class="forge-guide-note">
           💡 <strong>¿Para qué sirven?</strong> Usa tus <strong>lingotes</strong> en <em>Mi Mazo</em> para <strong>Templar cartas</strong> (+12%→+68% ATK y +₫) y fusionar estrellas altas (★2→★5), y en <em>Frases</em> para evolucionar tus marcos de <strong>Cobre a Diamante Maestro</strong>.
+        </div>
+      `;
+    } else if (dojoSubTab === 'dice') {
+      const ds = state.dice;
+      const nextSlot = getNextDiceSlotDef();
+      const equippedList = getPlayerEquippedDice();
+      const slotDong = nextSlot ? Math.round(nextSlot.dong * vb.diceDiscountMult) : 0;
+      const slotCan = nextSlot ? canUnlockDiceSlot(nextSlot) : false;
+      const fmtMatPills = (mats) => Object.entries(mats || {}).map(([mid, need]) => {
+        const m = MATERIALS_MAP[mid];
+        const have = state.materials[mid] || 0;
+        return `<span class="frc-mat-pill ${have >= need ? 'ok' : 'low'}"><img src="${esc(m?.img || '')}" alt="" />${have}/${need}</span>`;
+      }).join('');
+
+      bodyHtml = `
+        <section class="forge-head-card">
+          <div>
+            <div class="fhc-title">🎲 Taller de Dados · Xưởng Xúc Xắc</div>
+            <div class="fhc-sub">${wsLvl > 0 ? `Nivel ${wsLvl} · Dcto. ${Math.round((1 - vb.diceDiscountMult) * 100)}% · Poder +${Math.round(vb.dicePowerBonus * 100)}%${vb.workshopCurseWard ? ' · 🛡 -1 pena 6-6-6' : ''}` : '¡Construye el Taller de Dados (180₫) en la Aldea para tallar dados nuevos!'}</div>
+          </div>
+          ${wsLvl === 0 ? '<button type="button" class="btn btn-gold btn-sm" id="btn-go-build-dice">Ir a Aldea</button>' : ''}
+        </section>
+
+        <h3 class="section-title" style="font-size:14px;margin:8px 0 6px">Ranuras de Combate · Khay (${equippedList.length}/${ds.slotsUnlocked})</h3>
+        <div class="dice-slots-row">
+          ${[0, 1, 2].map((idx) => {
+            if (idx >= ds.slotsUnlocked) {
+              return `<div class="dice-slot-box locked">🔒<span>Ranura ${idx + 1}</span></div>`;
+            }
+            const eq = equippedList[idx];
+            if (!eq) return `<div class="dice-slot-box empty"><span>Libre</span></div>`;
+            return `<div class="dice-slot-box filled">
+              <div class="die-cube ${eq.def.cssCls} die-mini ${eq.upg >= 5 ? 'upg-5' : eq.upg >= 3 ? 'upg-3' : ''}">${renderDiePipsSvg(6, eq.def.pipColor)}</div>
+              <span class="dsb-name">${esc(eq.def.name.replace('Dado de ', '').replace('Dado ', ''))}${eq.upg ? ` +${eq.upg}` : ''}</span>
+            </div>`;
+          }).join('')}
+        </div>
+        ${nextSlot ? `<div class="dice-unlock-bar">
+          <div>
+            <strong>Abrir Ranura ${nextSlot.slot} (${esc(nextSlot.viName)})</strong>
+            <div class="frc-req-row" style="margin-top:3px">
+              ${nextSlot.reqBadge ? `<span class="frc-mat-pill ${state.badges.includes(nextSlot.reqBadge) ? 'ok' : 'low'}">🏅 ${esc(nextSlot.reqBadgeName)}</span>` : ''}
+              ${fmtMatPills(nextSlot.mats)}
+              <span class="frc-mat-pill ${state.dong >= slotDong ? 'ok' : 'low'}">${slotDong}₫</span>
+              <span class="frc-mat-pill ${state.essence >= nextSlot.essence ? 'ok' : 'low'}">${nextSlot.essence}◈</span>
+            </div>
+          </div>
+          <button type="button" class="btn ${slotCan ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-unlock-dice-slot" ${slotCan ? '' : 'disabled'}>🔓 Abrir</button>
+        </div>` : ''}
+
+        <h3 class="section-title" style="font-size:14px;margin:10px 0 6px">Tus Dados (${ds.owned.length}) · Equipar y Mejorar</h3>
+        <div class="dice-list">
+          ${ds.owned.map((it) => {
+            const def = DICE_TYPES_MAP[it.type];
+            if (!def) return '';
+            const isEq = ds.equipped.includes(it.uid);
+            const upg = getDieUpgradeCost(it);
+            const canUpg = upg && canUpgradeDie(it);
+            return `<article class="dice-card-item ${isEq ? 'equipped' : ''}">
+              <div class="die-cube ${def.cssCls} die-mini ${it.upg >= 5 ? 'upg-5' : it.upg >= 3 ? 'upg-3' : ''}">${renderDiePipsSvg(5, def.pipColor)}</div>
+              <div class="dci-info">
+                <div class="dci-title">${esc(def.name)} <strong>+${it.upg}</strong> <span class="frc-vi">(${esc(def.viName)})</span></div>
+                <div class="dci-sub">Caras: [${def.faces.join(',')}] · ${esc(def.passive)}</div>
+                ${upg ? `<div class="frc-req-row" style="margin-top:3px">
+                  <span class="frc-mat-pill ${(state.materials[upg.matId] || 0) >= upg.matQty ? 'ok' : 'low'}"><img src="${esc(MATERIALS_MAP[upg.matId]?.img || '')}" alt="" />${state.materials[upg.matId] || 0}/${upg.matQty}</span>
+                  <span class="frc-mat-pill ${state.dong >= upg.dong ? 'ok' : 'low'}">${upg.dong}₫</span>
+                  <span class="frc-mat-pill ${state.essence >= upg.essence ? 'ok' : 'low'}">${upg.essence}◈</span>
+                </div>` : '<div class="dci-max">👑 Nivel Máximo (+5)</div>'}
+              </div>
+              <div class="dci-actions">
+                <button type="button" class="btn ${isEq ? 'btn-primary' : 'btn-soft'} btn-sm" data-eq-die="${esc(it.uid)}">${isEq ? '✓ En uso' : 'Equipar'}</button>
+                ${upg ? `<button type="button" class="btn ${canUpg ? 'btn-gold' : 'btn-soft'} btn-sm" data-upg-die="${esc(it.uid)}" ${canUpg ? '' : 'disabled'}>⬆ +1</button>` : ''}
+              </div>
+            </article>`;
+          }).join('')}
+        </div>
+
+        <h3 class="section-title" style="font-size:14px;margin:10px 0 6px">Fabricar Dados · Chế Tạo Xúc Xắc</h3>
+        <div class="dice-list">
+          ${(DATA.DICE_TYPES || []).filter((d) => !d.starter).map((def) => {
+            const dongNeed = getDiceCraftDongCost(def);
+            const can = canCraftDie(def);
+            const lockTxt = wsLvl < (def.reqWorkshop || 0) ? `Taller Nv.${def.reqWorkshop}` : forgeLvl < (def.reqForge || 0) ? `Forja Nv.${def.reqForge}` : '';
+            return `<article class="dice-card-item ${can ? 'ready' : lockTxt ? 'locked' : ''}">
+              <div class="die-cube ${def.cssCls} die-mini">${renderDiePipsSvg(6, def.pipColor)}</div>
+              <div class="dci-info">
+                <div class="dci-title">${esc(def.name)} <span class="frc-vi">(${esc(def.viName)})</span></div>
+                <div class="dci-sub">[${def.faces.join(',')}] · ${esc(def.passive)}</div>
+                <div class="frc-req-row" style="margin-top:3px">
+                  ${fmtMatPills(def.craft.mats)}
+                  <span class="frc-mat-pill ${state.dong >= dongNeed ? 'ok' : 'low'}">${dongNeed}₫</span>
+                  ${def.craft.essence ? `<span class="frc-mat-pill ${state.essence >= def.craft.essence ? 'ok' : 'low'}">${def.craft.essence}◈</span>` : ''}
+                </div>
+              </div>
+              <div class="dci-actions">
+                <button type="button" class="btn ${can ? 'btn-arcade' : 'btn-soft'} btn-sm" data-craft-die="${esc(def.id)}" ${can ? '' : 'disabled'}>${lockTxt || '🎲 Tallar'}</button>
+              </div>
+            </article>`;
+          }).join('')}
+        </div>
+
+        <h3 class="section-title" style="font-size:14px;margin:10px 0 6px">Grimorio de Combos y Maldiciones</h3>
+        <div class="dice-combo-list">
+          ${(DATA.DICE_COMBOS || []).map((c) => {
+            const unlocked = c.alwaysActive || (ds.unlockedCombos || []).includes(c.id);
+            const canU = canUnlockCombo(c);
+            return `<div class="dice-combo-card ${c.curse ? 'is-curse' : unlocked ? 'unlocked' : ''}">
+              <div class="dcc-top">
+                <strong>${c.curse ? '💀 ' : unlocked ? '✨ ' : '🔒 '}${esc(c.name)} <span class="frc-vi">(${esc(c.pattern)})</span></strong>
+                ${c.curse ? '<span class="chip chip-danger">Maldición</span>' : unlocked ? '<span class="chip chip-jade">Activo</span>' : `<button type="button" class="btn ${canU ? 'btn-gold' : 'btn-soft'} btn-sm" data-unlock-combo="${esc(c.id)}" ${canU ? '' : 'disabled'}>Abrir</button>`}
+              </div>
+              <div class="dcc-desc">${esc(c.desc)}</div>
+              ${!c.curse && !unlocked && c.unlock ? `<div class="frc-req-row" style="margin-top:3px">
+                ${ds.slotsUnlocked < c.reqSlot ? `<span class="frc-mat-pill low">Ranura ${c.reqSlot}</span>` : ''}
+                ${fmtMatPills(c.unlock.mats)}
+                ${c.unlock.dong ? `<span class="frc-mat-pill ${state.dong >= c.unlock.dong ? 'ok' : 'low'}">${c.unlock.dong}₫</span>` : ''}
+                ${c.unlock.essence ? `<span class="frc-mat-pill ${state.essence >= c.unlock.essence ? 'ok' : 'low'}">${c.unlock.essence}◈</span>` : ''}
+              </div>` : ''}
+            </div>`;
+          }).join('')}
         </div>
       `;
     }
@@ -6161,6 +6886,7 @@
           </div>
         </div>
       </div>
+      <div class="dojo-milestone-bar">${esc(getNextProgressionMilestone())}</div>
       ${subTabHtml}
       ${bodyHtml}
     </div>`;
@@ -6185,6 +6911,103 @@
     if (jfBtn) jfBtn.onclick = () => { dojoSubTab = 'forge'; playSfx('cardPick'); render(); };
     const gfBtn = document.getElementById('btn-go-build-forge');
     if (gfBtn) gfBtn.onclick = () => { dojoSubTab = 'map'; selectedBuildingId = 'forge'; render(); };
+    const jdBtn = document.getElementById('btn-jump-dice');
+    if (jdBtn) jdBtn.onclick = () => { dojoSubTab = 'dice'; playSfx('cardPick'); render(); };
+    const gdBtn = document.getElementById('btn-go-build-dice');
+    if (gdBtn) gdBtn.onclick = () => { dojoSubTab = 'map'; selectedBuildingId = 'dice_workshop'; render(); };
+
+    const unlockSlotBtn = document.getElementById('btn-unlock-dice-slot');
+    if (unlockSlotBtn) {
+      unlockSlotBtn.onclick = () => {
+        const nextSlot = getNextDiceSlotDef();
+        if (!nextSlot || !canUnlockDiceSlot(nextSlot)) return;
+        const dong = Math.round(nextSlot.dong * vb.diceDiscountMult);
+        spendMatsCost(nextSlot.mats);
+        state.dong -= dong;
+        state.essence -= nextSlot.essence || 0;
+        state.dice.slotsUnlocked = nextSlot.slot;
+        if (nextSlot.slot === 2 && !state.dice.unlockedCombos.includes('pair_low')) state.dice.unlockedCombos.push('pair_low');
+        playSfx('gong');
+        FX.confetti(34);
+        persist();
+        updateHud();
+        toast(`🎉 ¡Ranura ${nextSlot.slot} (${nextSlot.viName}) desbloqueada!`);
+        render();
+      };
+    }
+
+    main.querySelectorAll('[data-eq-die]').forEach((btn) => {
+      btn.onclick = () => {
+        const uid = btn.dataset.eqDie;
+        const ds = state.dice;
+        const idx = ds.equipped.indexOf(uid);
+        if (idx >= 0) {
+          if (ds.equipped.length <= 1) { toast('Debes llevar al menos 1 dado equipado.'); return; }
+          ds.equipped.splice(idx, 1);
+        } else {
+          if (ds.equipped.length >= ds.slotsUnlocked) ds.equipped.shift();
+          ds.equipped.push(uid);
+        }
+        playSfx('cardPick');
+        persist();
+        render();
+      };
+    });
+
+    main.querySelectorAll('[data-upg-die]').forEach((btn) => {
+      btn.onclick = () => {
+        const it = state.dice.owned.find((d) => d.uid === btn.dataset.upgDie);
+        if (!it || !canUpgradeDie(it)) return;
+        const c = getDieUpgradeCost(it);
+        state.materials[c.matId] = Math.max(0, (state.materials[c.matId] || 0) - c.matQty);
+        state.dong -= c.dong;
+        state.essence -= c.essence;
+        it.upg += 1;
+        playSfx('diceRoll');
+        FX.confetti(18);
+        persist();
+        updateHud();
+        toast(`⬆ ¡${DICE_TYPES_MAP[it.type]?.name || 'Dado'} subió a +${it.upg}!`);
+        render();
+      };
+    });
+
+    main.querySelectorAll('[data-craft-die]').forEach((btn) => {
+      btn.onclick = () => {
+        const def = DICE_TYPES_MAP[btn.dataset.craftDie];
+        if (!def || !canCraftDie(def)) return;
+        const dongNeed = getDiceCraftDongCost(def);
+        spendMatsCost(def.craft.mats);
+        state.dong -= dongNeed;
+        state.essence -= def.craft.essence || 0;
+        const uid = `d_${Date.now()}_${Math.floor(Math.random() * 999)}`;
+        state.dice.owned.push({ uid, type: def.id, upg: 0 });
+        if (state.dice.equipped.length < state.dice.slotsUnlocked) state.dice.equipped.push(uid);
+        playSfx('gong');
+        FX.confetti(30);
+        persist();
+        updateHud();
+        toast(`🎲 ¡${def.name} (${def.viName}) tallado!`);
+        render();
+      };
+    });
+
+    main.querySelectorAll('[data-unlock-combo]').forEach((btn) => {
+      btn.onclick = () => {
+        const c = DICE_COMBOS_MAP[btn.dataset.unlockCombo];
+        if (!c || !canUnlockCombo(c)) return;
+        spendMatsCost(c.unlock.mats);
+        state.dong -= c.unlock.dong || 0;
+        state.essence -= c.unlock.essence || 0;
+        state.dice.unlockedCombos.push(c.id);
+        playSfx('victoryFanfare');
+        FX.confetti(28);
+        persist();
+        updateHud();
+        toast(`✨ ¡Combo desbloqueado: ${c.name}!`);
+        render();
+      };
+    });
 
     main.querySelectorAll('[data-buy-upg]').forEach((btn) => {
       btn.onclick = () => {
@@ -6560,7 +7383,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 8.4 · Duelo de Cartas &amp; Sin Repeticiones</div>
+      <div class="version-stamp">VietCards Dojo · Versión 9.0 · Dados, Caos, Taller &amp; Potenciales</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

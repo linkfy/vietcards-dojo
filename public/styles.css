@@ -7997,3 +7997,386 @@ button:active {
     height: 64px;
   }
 }
+
+/* ============================================================
+   v9.0 — DADOS 3D, CAOS EN FUSIÓN INVÁLIDA, POTENCIALES & TALLER
+   ============================================================ */
+
+/* Invalid Fusion Tray (Red warning before rolling Chaos Die) */
+.fusion-tray.is-invalid {
+  border-color: #d9382c !important;
+  background: linear-gradient(180deg, rgba(84, 18, 14, 0.96) 0%, rgba(52, 12, 9, 0.98) 100%) !important;
+  box-shadow: 0 0 12px rgba(224, 62, 45, 0.55), inset 0 0 0 1px rgba(255, 160, 140, 0.35) !important;
+  animation: invalidTrayPulse 1.3s ease-in-out infinite;
+}
+
+.fusion-tray.is-invalid .tray-status-txt {
+  color: #ffb8b0 !important;
+  font-weight: 800;
+}
+
+.tray-slot.filled.invalid-slot {
+  background: linear-gradient(180deg, #6e1c16 0%, #4d120e 100%) !important;
+  border: 1.5px solid #ff6b5e !important;
+  color: #ffe8e5 !important;
+}
+
+@keyframes invalidTrayPulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(224, 62, 45, 0.45), inset 0 0 0 1px rgba(255, 160, 140, 0.25); }
+  50% { box-shadow: 0 0 18px rgba(255, 82, 62, 0.78), inset 0 0 0 1px rgba(255, 190, 175, 0.5); }
+}
+
+/* Dice Stage Overlay (position:absolute inside #arena-box -> 0px layout shift!) */
+.dice-stage-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 16;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(20, 10, 4, 0.68) 0%, rgba(20, 10, 4, 0.26) 100%);
+  padding: 6px;
+}
+
+.dice-stage-overlay.hidden {
+  display: none !important;
+}
+
+.dice-stage-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 14px;
+  border-radius: 14px;
+  border: 2.5px solid #e5b34c;
+  background: linear-gradient(180deg, rgba(58, 34, 15, 0.96) 0%, rgba(34, 19, 8, 0.98) 100%);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.62), inset 0 0 0 1px rgba(255, 228, 158, 0.28);
+  color: #fff5d9;
+  max-width: 96%;
+  text-align: center;
+}
+
+.dice-stage-card.is-chaos {
+  border-color: #ff5b4f;
+  background: linear-gradient(180deg, rgba(84, 18, 14, 0.97) 0%, rgba(44, 9, 7, 0.98) 100%);
+}
+
+.dice-stage-card.is-combo {
+  border-color: #38e6b4;
+  box-shadow: 0 0 22px rgba(56, 230, 180, 0.55), 0 8px 22px rgba(0, 0, 0, 0.62);
+}
+
+.dice-stage-card.is-curse {
+  border-color: #c74dff;
+  background: linear-gradient(180deg, rgba(56, 12, 46, 0.97) 0%, rgba(28, 6, 18, 0.99) 100%);
+  box-shadow: 0 0 26px rgba(206, 56, 255, 0.65), 0 8px 22px rgba(0, 0, 0, 0.72);
+  animation: curseShake 0.36s ease;
+}
+
+.dice-stage-card.is-compact {
+  padding: 5px 10px;
+  gap: 3px;
+}
+
+.dice-stage-title {
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #ffe285;
+  letter-spacing: 0.02em;
+}
+
+.dice-stage-card.is-chaos .dice-stage-title { color: #ffaaa0; }
+.dice-stage-card.is-curse .dice-stage-title { color: #f5b0ff; }
+
+.dice-stage-sub {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #f4e2bc;
+  line-height: 1.2;
+}
+
+.dice-cubes-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dice-vs-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.dice-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.ds-lbl {
+  font-size: 9.5px;
+  font-weight: 800;
+  color: #ffe285;
+}
+
+.dice-vs-mid {
+  font-size: 14px;
+  opacity: 0.85;
+}
+
+/* Die Cubes (6 Materials + Upgrade Rims + Pips SVG) */
+.die-cube {
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid #4a2a10;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5), inset 0 2px 3px rgba(255, 255, 255, 0.3);
+  transition: transform 0.16s cubic-bezier(0.22, 1.4, 0.36, 1);
+  flex-shrink: 0;
+}
+
+.die-cube.die-sm { width: 32px; height: 32px; border-radius: 7px; border-width: 2px; }
+.die-cube.die-mini { width: 36px; height: 36px; border-radius: 8px; border-width: 2px; }
+.die-cube.die-chaos-big { width: 52px; height: 52px; border-radius: 11px; }
+
+.die-pips-svg {
+  width: 82%;
+  height: 82%;
+  display: block;
+}
+
+.die-bamboo { background: linear-gradient(145deg, #e7c98f 0%, #b58648 100%); border-color: #5e3d18; }
+.die-copper { background: linear-gradient(145deg, #eb9f66 0%, #a85422 100%); border-color: #4f240b; }
+.die-silver { background: linear-gradient(145deg, #f0f5fa 0%, #9fb3c4 100%); border-color: #3e5263; }
+.die-lotus  { background: linear-gradient(145deg, #f28cb0 0%, #a62b5a 100%); border-color: #4c1128; }
+.die-jade   { background: linear-gradient(145deg, #4cd6a3 0%, #166b4c 100%); border-color: #093826; }
+.die-dragon { background: linear-gradient(145deg, #4f2970 0%, #1a0d29 100%); border-color: #f0b83a; box-shadow: 0 0 12px rgba(240, 184, 58, 0.65), 0 4px 10px rgba(0,0,0,0.55); }
+.die-chaos  { background: linear-gradient(145deg, #e64235 0%, #6e120c 100%); border-color: #ffcf5c; box-shadow: 0 0 14px rgba(255, 76, 56, 0.65); }
+
+.die-cube.upg-3 { box-shadow: 0 0 0 2px #f2c44d, 0 4px 10px rgba(0,0,0,0.55); }
+.die-cube.upg-5 { box-shadow: 0 0 0 2px #ffd966, 0 0 14px rgba(255, 200, 70, 0.85); }
+
+.die-cube.die-curse-666 {
+  border-color: #e87aff !important;
+  box-shadow: 0 0 16px rgba(232, 122, 255, 0.85) !important;
+}
+
+.die-cube.rolling {
+  animation: dieTumble 0.36s linear infinite;
+}
+
+.die-penalty-drop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(145, 18, 22, 0.9);
+  border: 1.5px solid #ff8c7a;
+  color: #fff2f0;
+  font-size: 11px;
+  font-weight: 800;
+  animation: penaltyDropIn 0.42s cubic-bezier(0.22, 1.4, 0.36, 1) both;
+}
+
+.die-penalty-drop .die-cube {
+  width: 34px;
+  height: 34px;
+}
+
+@keyframes dieTumble {
+  0% { transform: rotate(0deg) scale(0.92); }
+  25% { transform: rotate(90deg) scale(1.06); }
+  50% { transform: rotate(180deg) scale(0.94); }
+  75% { transform: rotate(270deg) scale(1.08); }
+  100% { transform: rotate(360deg) scale(0.92); }
+}
+
+@keyframes penaltyDropIn {
+  0% { transform: translateY(-22px) scale(0.7); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes curseShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+/* HUD tags & Boss Loadout Chips */
+.fh-tag.dice-hud-tag { background: #3b2410; color: #ffe285; border: 1px solid #c9943e; }
+.fh-tag.pot-hud-tag  { background: #2d1f47; color: #f6e7ff; border: 1px solid #9672d6; }
+.fh-tag.conf-tag     { background: #7d1b18; color: #ffe4e0; border: 1px solid #ff8a7a; }
+
+.boss-loadout-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 3px 0 4px;
+}
+
+.potential-chip {
+  font-size: 9px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: #ede4fa;
+  color: #2f1a52;
+  border: 1px solid #8262bd;
+  white-space: nowrap;
+}
+
+.potential-chip.dice-chip {
+  background: #faecc8;
+  color: #4f2c08;
+  border-color: #b8842a;
+}
+
+/* Dojo 3-tab Bar, Milestone Banner & Dice Workshop */
+.village-subtabs.three-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.dojo-milestone-bar {
+  margin-bottom: 7px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: linear-gradient(90deg, #2d1b0e 0%, #4d2e14 50%, #2d1b0e 100%);
+  border: 1.5px solid #d49d3a;
+  color: #ffeab3;
+  font-size: 10.2px;
+  font-weight: 700;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.dice-slots-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.dice-slot-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 10px;
+  border: 2px solid #8c6230;
+  background: linear-gradient(180deg, #fbf3df 0%, #ebd8ae 100%);
+  color: #2c1706;
+  font-size: 10px;
+  font-weight: 800;
+  min-height: 70px;
+  text-align: center;
+}
+
+.dice-slot-box.locked {
+  border-style: dashed;
+  background: rgba(58, 36, 18, 0.16);
+  color: #4b3926;
+}
+
+.dsb-name {
+  font-size: 9.5px;
+  line-height: 1.1;
+}
+
+.dice-unlock-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 2px solid #c9943e;
+  background: linear-gradient(180deg, #fff5dc 0%, #edd5a0 100%);
+  color: #2d1706;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+
+.dice-list,
+.dice-combo-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dice-card-item {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 2px solid #7a5228;
+  background: linear-gradient(180deg, #fdf6e6 0%, #eddcb4 100%);
+  color: #241305;
+}
+
+.dice-card-item.equipped { border-color: #1f8a5b; box-shadow: 0 0 0 1px #48c782; }
+.dice-card-item.ready    { border-color: #d69628; }
+.dice-card-item.locked   { opacity: 0.78; }
+
+.dci-title { font-size: 12px; font-weight: 800; line-height: 1.2; }
+.dci-sub   { font-size: 10px; font-weight: 600; color: #543b20; line-height: 1.25; margin-top: 2px; }
+.dci-max   { font-size: 10px; font-weight: 800; color: #8c5c08; margin-top: 3px; }
+.dci-actions { display: flex; flex-direction: column; gap: 4px; }
+
+.dice-combo-card {
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 2px solid #8a6434;
+  background: linear-gradient(180deg, #fbf3df 0%, #ecd9ae 100%);
+  color: #2a1606;
+}
+
+.dice-combo-card.unlocked {
+  border-color: #1f8a5b;
+  background: linear-gradient(180deg, #effaf4 0%, #d4eedf 100%);
+}
+
+.dice-combo-card.is-curse {
+  border-color: #9e2a2b;
+  background: linear-gradient(180deg, #fceae8 0%, #f1c4bf 100%);
+  color: #4d0e0b;
+}
+
+.dcc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+}
+
+.dcc-desc {
+  font-size: 10px;
+  font-weight: 600;
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+@media (max-height: 700px) {
+  .die-cube { width: 38px; height: 38px; }
+  .die-cube.die-chaos-big { width: 44px; height: 44px; }
+  .dice-stage-card { padding: 5px 10px; }
+}

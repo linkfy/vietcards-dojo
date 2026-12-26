@@ -1,13 +1,13 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v8-4';
+const CACHE_NAME = 'vietcards-dojo-v9-0';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=84',
-  './data/curriculum.js?v=84',
-  './sakuga.js?v=84',
-  './app.js?v=84',
+  './styles.css?v=90',
+  './data/curriculum.js?v=90',
+  './sakuga.js?v=90',
+  './app.js?v=90',
   './manifest.json',
   './assets/images/apple-touch-icon.png',
   './assets/images/icon-192.png',
@@ -68,6 +68,7 @@ const CORE_ASSETS = [
   './assets/images/village/bld_lantern_library.webp',
   './assets/images/village/bld_dragon_sanctuary.webp',
   './assets/images/village/bld_forge.webp',
+  './assets/images/village/bld_dice_workshop.webp',
   './assets/images/materials/bamboo.webp',
   './assets/images/materials/coffee_bean.webp',
   './assets/images/materials/copper_ore.webp',

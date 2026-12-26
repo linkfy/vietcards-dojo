@@ -1430,7 +1430,7 @@
       desc: 'Funde lingotes de Cobre, Plata, Oro y Dragón para templar cartas y frases.',
       uniqueTrait: '+12 %/nv vel. materiales · Nv.1–4 recetas · +8 %/nv doble forja',
       matId: 'copper_ore', matPerMin: 0.45,
-      baseCost: 75, costScale: 1.85, wisdomPerSec: 0.4, dongPerSec: 0.4, maxHpBonus: 0, atkBonus: 3,
+      baseCost: 90, costScale: 2.35, wisdomPerSec: 0.4, dongPerSec: 0.4, maxHpBonus: 0, atkBonus: 3,
     },
     {
       id: 'tone_gong', name: 'Pabellón Campana', viName: 'Gác Chuông Thanh', viLiteral: 'torre · campana · tono', phonetic: 'gák chuông tán',
@@ -1467,6 +1467,15 @@
       uniqueTrait: '+3 %/nv prob. de doble botín de materiales/copias',
       matId: 'jade_shard', matPerMin: 0.65,
       baseCost: 2100, costScale: 1.76, wisdomPerSec: 12.0, dongPerSec: 6.5, maxHpBonus: 18, atkBonus: 7,
+    },
+    {
+      id: 'dice_workshop', name: 'Taller de Dados', viName: 'Xưởng Xúc Xắc', viLiteral: 'taller · dado', phonetic: 'sưởng súk sák',
+      icon: '🎲', img: 'assets/images/village/bld_dice_workshop.webp',
+      mapX: 50, mapY: 82,
+      desc: 'Talla dados de combate con lingotes forjados, reduce costes y desbloquea combos arcanos.',
+      uniqueTrait: '-4 %/nv coste ₫ en Dados (máx. -28 %) · +2 %/nv poder dados · Nv.5+ amortigua 6-6-6',
+      matId: 'copper_ore', matPerMin: 0.45,
+      baseCost: 180, costScale: 1.72, wisdomPerSec: 0.8, dongPerSec: 0.9, maxHpBonus: 4, atkBonus: 2,
     },
   ];
 
@@ -1652,25 +1661,25 @@
   const FORGE_RECIPES = [
     {
       id: 'craft_ingot_copper', name: 'Fundir Lingote de Cobre', viName: 'Đúc Thỏi Đồng',
-      reqForgeLvl: 1, mats: { copper_ore: 4, bamboo: 2 }, dong: 40, essence: 0,
+      reqForgeLvl: 1, reqBadges: 0, mats: { copper_ore: 4, bamboo: 2 }, dong: 40, essence: 0,
       out: { type: 'material', id: 'ingot_copper', qty: 1 },
       desc: 'Sirve para templar cartas Nv.1, fusionar ★2→★3 y subir frases a Bronce.',
     },
     {
       id: 'craft_ingot_silver', name: 'Fundir Lingote de Plata', viName: 'Đúc Thỏi Bạc',
-      reqForgeLvl: 2, mats: { ingot_copper: 2, silver_ore: 4 }, dong: 120, essence: 0,
+      reqForgeLvl: 2, reqBadges: 1, mats: { ingot_copper: 2, silver_ore: 4 }, dong: 120, essence: 0,
       out: { type: 'material', id: 'ingot_silver', qty: 1 },
       desc: 'Sirve para templar cartas Nv.2, fusionar ★3→★4 y subir frases a Plata.',
     },
     {
       id: 'craft_ingot_gold', name: 'Fundir Lingote de Oro', viName: 'Đúc Thỏi Vàng',
-      reqForgeLvl: 3, mats: { ingot_silver: 2, jade_shard: 3 }, dong: 320, essence: 0,
+      reqForgeLvl: 3, reqBadges: 3, mats: { ingot_silver: 2, jade_shard: 3 }, dong: 320, essence: 0,
       out: { type: 'material', id: 'ingot_gold', qty: 1 },
       desc: 'Sirve para templar cartas Nv.3, fusionar ★4→★5 y frases Oro/Platino.',
     },
     {
       id: 'craft_ingot_dragon', name: 'Forjar Lingote Dragón', viName: 'Rèn Thỏi Kim Cương',
-      reqForgeLvl: 4, mats: { ingot_gold: 2, jade_shard: 5 }, dong: 750, essence: 25,
+      reqForgeLvl: 4, reqBadges: 5, mats: { ingot_gold: 2, jade_shard: 5 }, dong: 750, essence: 25,
       out: { type: 'material', id: 'ingot_dragon', qty: 1 },
       desc: 'Material mítico: templado Diamante de cartas y frases Diamante Maestro.',
     },
@@ -2103,9 +2112,234 @@
     };
   });
 
+
+  // ============================================================
+  // v9.0 — DADOS DE COMBATE, CAOS, COMBOS, POTENCIALES & OLEADAS
+  // ============================================================
+  const CHAOS_DIE_EFFECTS = [
+    { face: 1, id: 'contrary', name: 'Efecto Contrario', viName: 'Phản Tác Dụng', dmgMult: 0, kind: 'bad', desc: '0 daño · cura +6% HP al rival (o te refleja daño si rival ≥85% HP).' },
+    { face: 2, id: 'confusion', name: 'Confusión', viName: 'Hỗn Loạn', dmgMult: 0.10, kind: 'bad', desc: '10% daño · racha a 0 · -1 a tus dados el próximo turno.' },
+    { face: 3, id: 'minimized', name: 'Daño Minimizado', viName: 'Suy Yếu', dmgMult: 0.20, kind: 'low', desc: '20% daño base · sin monedas.' },
+    { face: 4, id: 'reduced', name: 'Daño Reducido', viName: 'Trầy Xước', dmgMult: 0.45, kind: 'low', desc: '45% daño base · sin monedas.' },
+    { face: 5, id: 'chaos_spark', name: 'Chispa Caótica', viName: 'Tia Lửa Lạc', dmgMult: 0.65, kind: 'mid', desc: '65% daño base + pista gratis (marca 1.ª carta correcta).' },
+    { face: 6, id: 'lucky_hit', name: 'Golpe Afortunado', viName: 'May Mắn', dmgMult: 0.85, kind: 'luck', desc: '85% daño base (sin crítico, postura ni 1 More!).' },
+  ];
+
+  const DICE_TYPES = [
+    {
+      id: 'dice_bamboo', tier: 0, name: 'Dado de Bambú', viName: 'Xúc Xắc Tre',
+      faces: [1, 2, 3, 4, 5, 6], starter: true, color: '#a87d44', rim: '#5e3d18', pipColor: '#2a1606',
+      cssCls: 'die-bamboo', reqWorkshop: 0, reqForge: 0, craft: null,
+      baseUpgDong: 140, upgMat: 'bamboo',
+      passive: 'Equilibrado sin bonos extra.',
+    },
+    {
+      id: 'dice_copper', tier: 1, name: 'Dado de Cobre', viName: 'Xúc Xắc Đồng',
+      faces: [1, 2, 3, 4, 5, 6], starter: false, color: '#c87338', rim: '#5c2c0e', pipColor: '#fff2d0',
+      cssCls: 'die-copper', reqWorkshop: 1, reqForge: 1,
+      craft: { dong: 380, essence: 10, mats: { ingot_copper: 2, copper_ore: 6 } },
+      baseUpgDong: 240, upgMat: 'ingot_copper',
+      dmgBonus: 0.06, coinBonus: 0.05,
+      passive: '+6% daño · +5% ₫ por golpe',
+    },
+    {
+      id: 'dice_silver', tier: 2, name: 'Dado de Plata', viName: 'Xúc Xắc Bạc',
+      faces: [1, 3, 3, 4, 5, 6], starter: false, color: '#c9d7e3', rim: '#485d70', pipColor: '#1d2b38',
+      cssCls: 'die-silver', reqWorkshop: 1, reqForge: 2,
+      craft: { dong: 1100, essence: 25, mats: { ingot_silver: 2, ingot_copper: 3, silver_ore: 8 } },
+      baseUpgDong: 460, upgMat: 'ingot_silver',
+      defBonus: 0.08,
+      passive: '-8% daño recibido por dado equipado',
+    },
+    {
+      id: 'dice_lotus', tier: 3, name: 'Dado Tinta Loto', viName: 'Xúc Xắc Sen',
+      faces: [1, 2, 4, 4, 5, 6], starter: false, color: '#c8507d', rim: '#591832', pipColor: '#fff5e0',
+      cssCls: 'die-lotus', reqWorkshop: 2, reqForge: 3,
+      craft: { dong: 2400, essence: 50, mats: { ingot_gold: 2, ingot_silver: 1, bamboo: 15, coffee_bean: 12 } },
+      baseUpgDong: 780, upgMat: 'ingot_silver',
+      odBonus: 0.10, curseWard: 1,
+      passive: '-1 al d6 de 6-6-6 (mín. 5%) · +10% Overdrive',
+    },
+    {
+      id: 'dice_jade', tier: 4, name: 'Dado de Jade', viName: 'Xúc Xắc Ngọc',
+      faces: [1, 3, 4, 5, 5, 6], starter: false, color: '#279e72', rim: '#0d4731', pipColor: '#ffe994',
+      cssCls: 'die-jade', reqWorkshop: 3, reqForge: 3,
+      craft: { dong: 4600, essence: 90, mats: { ingot_gold: 3, jade_shard: 8 } },
+      baseUpgDong: 1300, upgMat: 'ingot_gold',
+      fusionBonus: 0.15, highPosture: 1,
+      passive: '+15% fusiones · +1 Postura al sacar 5 o 6',
+    },
+    {
+      id: 'dice_dragon', tier: 5, name: 'Dado Dragón Imperial', viName: 'Xúc Xắc Rồng Hoàng',
+      faces: [1, 3, 4, 5, 6, 6], starter: false, color: '#2a183b', rim: '#f0b83a', pipColor: '#ffd966',
+      cssCls: 'die-dragon', reqWorkshop: 4, reqForge: 4,
+      craft: { dong: 9500, essence: 180, mats: { ingot_dragon: 2, ingot_gold: 3, jade_shard: 10 } },
+      baseUpgDong: 2400, upgMat: 'ingot_dragon',
+      critBonus: 0.20,
+      passive: 'Doble cara 6 (¡más poder y riesgo 6-6-6!) · +20% crítico',
+    },
+  ];
+
+  const DICE_SLOT_COSTS = [
+    { slot: 2, viName: 'Khay 2', reqBadge: 'lan', reqBadgeName: 'Hanói', dong: 980, essence: 25, mats: { ingot_silver: 1, bamboo: 10 } },
+    { slot: 3, viName: 'Khay 3', reqBadge: 'hung', reqBadgeName: 'Hạ Long', dong: 3200, essence: 90, mats: { ingot_gold: 2, ingot_silver: 2 } },
+  ];
+
+  const DICE_COMBOS = [
+    // Negative curses (always active with 3 dice)
+    {
+      id: 'curse_666', name: 'Maldición del Seis', viName: 'Lời Nguyền Tam Lục', pattern: '6-6-6',
+      curse: true, alwaysActive: true, reqSlot: 3, bonusMult: 0,
+      desc: 'Cancela combos y lanza un d6 de castigo: quita 5%–30% HP máx al lanzador (jugador o boss).',
+    },
+    {
+      id: 'curse_111', name: 'Pifia Imperial', viName: 'Tam Nhất Thất Bại', pattern: '1-1-1',
+      curse: true, alwaysActive: true, reqSlot: 3, bonusMult: 0,
+      desc: 'Fuerza ×0.60, anula postura/1 More! y aplica Confusión 1 turno.',
+    },
+    // Positive unlockable combos
+    {
+      id: 'pair_low', name: 'Par del Loto', viName: 'Đôi Sen', pattern: 'Par (2+ iguales)',
+      freeWithSlot2: true, reqSlot: 2, bonusMult: 0.15, coinBonus: 0.05,
+      unlock: null,
+      desc: '+15% daño · +5% ₫ (gratis al abrir Ranura 2).',
+    },
+    {
+      id: 'lucky_seven', name: 'Siete del Mercado', viName: 'Thất Bảo', pattern: 'Par suma 7',
+      reqSlot: 2, bonusMult: 0, odBonus: 0.12, healPct: 0.06,
+      unlock: { dong: 320, essence: 0, mats: { bamboo: 8, coffee_bean: 6 } },
+      desc: '+12% Overdrive · cura +6% HP máx.',
+    },
+    {
+      id: 'pair_high', name: 'Doble Alto', viName: 'Đôi Cao', pattern: 'Par 5/6 o suma ≥11',
+      reqSlot: 2, bonusMult: 0.22, postureBonus: 1,
+      unlock: { dong: 450, essence: 0, mats: { ingot_copper: 1 } },
+      desc: '+22% daño · -1 Postura extra al rival.',
+    },
+    {
+      id: 'yin_yang', name: 'Equilibrio Yin-Yang', viName: 'Âm Dương', pattern: '3 pares o 3 impares',
+      reqSlot: 3, bonusMult: 0.12, grantGuard30: true,
+      unlock: { dong: 780, essence: 0, mats: { ingot_silver: 1, bamboo: 10 } },
+      desc: '+12% daño · Guardia gratis -30% al próximo golpe.',
+    },
+    {
+      id: 'straight_dragon', name: 'Escalera Dragón', viName: 'Long Thang', pattern: '3 consecutivos',
+      reqSlot: 3, bonusMult: 0.35, energyBonus: 1,
+      unlock: { dong: 1500, essence: 20, mats: { ingot_silver: 1, bamboo: 20 } },
+      desc: '+35% daño · +1 ⚡ Energía.',
+    },
+    {
+      id: 'triple_mid', name: 'Trío Imperial', viName: 'Tam Quý', pattern: '2-2-2 a 5-5-5',
+      reqSlot: 3, bonusMult: 0.45, postureBonus: 2, coinBonus: 0.25,
+      unlock: { dong: 2600, essence: 40, mats: { ingot_gold: 2 } },
+      desc: '+45% daño · -2 Postura · +25% ₫.',
+    },
+    {
+      id: 'seal_14', name: 'Sello de Jade', viName: 'Ngọc Ấn', pattern: 'Suma 14 o 15',
+      reqSlot: 3, bonusMult: 0.30, pierceShield: true, odBonus: 0.15,
+      unlock: { dong: 3400, essence: 50, mats: { ingot_gold: 2, jade_shard: 5 } },
+      desc: '+30% daño · perfora escudo en 1 carta · +15% OD.',
+    },
+    {
+      id: 'dragon_456', name: 'Trono del Dragón', viName: 'Tứ Ngũ Lục', pattern: 'Exacto 4-5-6',
+      reqSlot: 3, bonusMult: 0.60, postureBonus: 3, coinBonus: 1.0, healPct: 0.10,
+      unlock: { dong: 5800, essence: 120, mats: { ingot_dragon: 1 } },
+      desc: '+60% daño · ×2 ₫ · -3 Postura · +10% HP máx.',
+    },
+  ];
+
+  const ENEMY_POTENTIALS = {
+    bronze_seal: { id: 'bronze_seal', icon: '🥉', name: 'Sello de Bronce', viName: 'Ấn Đồng', desc: '-15% daño de ataques de 1 carta (¡usa fusiones!).' },
+    tone_echo: { id: 'tone_echo', icon: '🎵', name: 'Eco Tonal', viName: 'Tiếng Vang', desc: 'Si fallas un Choque o usas Dado del Caos: +20% próximo golpe rival.' },
+    loaded_dice: { id: 'loaded_dice', icon: '🎲', name: 'Dados Cargados', viName: 'Xúc Xắc Bịp', desc: 'Convierte los 1 del dado rival en 2 (aún puede sufrir 6-6-6).' },
+    tiger_pulse: { id: 'tiger_pulse', icon: '🐯', name: 'Pulso del Tigre', viName: 'Mạch Hổ', desc: '+12% velocidad ATB cuando el rival baja del 50% HP.' },
+    cold_mind: { id: 'cold_mind', icon: '🧊', name: 'Mente Fría', viName: 'Tâm Lạnh', desc: 'Rival elige sus cartas boca abajo con -6% errores.' },
+    dragon_ward: { id: 'dragon_ward', icon: '🛡', name: 'Escama Dragón', viName: 'Vảy Rồng', desc: '+1 Postura inicial; romperla da +20% monedas extra.' },
+    hex_mirror: { id: 'hex_mirror', icon: '🔮', name: 'Espejo Maldito', viName: 'Gương Nguyền', desc: 'Si sacas 1–2 en Dado del Caos: cura +2% extra o +1 confusión.' },
+    imperial_aura: { id: 'imperial_aura', icon: '👑', name: 'Aura Imperial', viName: 'Hoàng Khí', desc: '+10% poder de dados enemigos y especial de 2 tiempos.' },
+  };
+
+  const _mkDice = (type, n, upg = 0) => Array.from({ length: n }, () => ({ type, upg }));
+  const ENEMY_DICE_LOADOUTS = {
+    // 1. Hanói
+    sub_an: { dice: _mkDice('dice_bamboo', 1, 0), potentials: [] },
+    sub_thu: { dice: _mkDice('dice_bamboo', 1, 0), potentials: [] },
+    spec_tones_hanoi: { dice: _mkDice('dice_bamboo', 1, 1), potentials: ['tone_echo'] },
+    lan: { dice: _mkDice('dice_copper', 1, 0), potentials: ['tone_echo'] },
+    league_lan: { dice: _mkDice('dice_silver', 2, 3), potentials: ['tone_echo', 'cold_mind'] },
+    // 2. Saigón
+    sub_nam: { dice: _mkDice('dice_copper', 1, 0), potentials: [] },
+    sub_vy: { dice: _mkDice('dice_copper', 1, 1), potentials: ['tiger_pulse'] },
+    spec_vowels_saigon: { dice: _mkDice('dice_silver', 1, 0), potentials: ['tone_echo'] },
+    minh: { dice: _mkDice('dice_copper', 2, 0), potentials: ['tiger_pulse'] },
+    league_minh: { dice: _mkDice('dice_jade', 2, 2), potentials: ['tiger_pulse', 'loaded_dice'] },
+    // 3. Hội An
+    sub_khang: { dice: _mkDice('dice_silver', 1, 0), potentials: ['bronze_seal'] },
+    sub_ngoc: { dice: _mkDice('dice_copper', 2, 1), potentials: ['bronze_seal'] },
+    spec_market_hoian: { dice: _mkDice('dice_silver', 2, 0), potentials: ['tone_echo', 'bronze_seal'] },
+    mai: { dice: _mkDice('dice_silver', 2, 1), potentials: ['bronze_seal', 'dragon_ward'] },
+    league_mai: { dice: _mkDice('dice_silver', 3, 3), potentials: ['bronze_seal', 'dragon_ward'] },
+    // 4. Hạ Long
+    sub_hai: { dice: _mkDice('dice_silver', 2, 1), potentials: ['cold_mind'] },
+    sub_yen: { dice: _mkDice('dice_silver', 2, 2), potentials: ['tiger_pulse'] },
+    spec_dd_halong: { dice: _mkDice('dice_lotus', 2, 1), potentials: ['cold_mind', 'tone_echo'] },
+    hung: { dice: _mkDice('dice_jade', 2, 0), potentials: ['cold_mind', 'hex_mirror'] },
+    league_hung: { dice: _mkDice('dice_lotus', 3, 3), potentials: ['cold_mind', 'hex_mirror', 'dragon_ward'] },
+    // 5. Huế
+    sub_duc: { dice: _mkDice('dice_lotus', 2, 2), potentials: ['bronze_seal', 'loaded_dice'] },
+    sub_hoa: { dice: _mkDice('dice_jade', 2, 1), potentials: ['cold_mind', 'tiger_pulse'] },
+    spec_hoinga_hue: { dice: _mkDice('dice_copper', 3, 2), potentials: ['tone_echo', 'hex_mirror'] },
+    linh: { dice: _mkDice('dice_silver', 3, 2), potentials: ['imperial_aura', 'cold_mind'] },
+    league_linh: { dice: _mkDice('dice_jade', 3, 4), potentials: ['imperial_aura', 'cold_mind', 'loaded_dice'] },
+    // 6. Templo de la Literatura
+    sub_quang: { dice: _mkDice('dice_silver', 3, 2), potentials: ['dragon_ward', 'cold_mind'] },
+    sub_phuc: { dice: _mkDice('dice_lotus', 3, 2), potentials: ['hex_mirror', 'loaded_dice'] },
+    spec_sixtones_bao: { dice: _mkDice('dice_jade', 3, 2), potentials: ['tone_echo', 'imperial_aura'] },
+    bao: { dice: _mkDice('dice_jade', 3, 3), potentials: ['imperial_aura', 'dragon_ward', 'loaded_dice'] },
+    league_bao: { dice: _mkDice('dice_dragon', 3, 4), potentials: ['imperial_aura', 'dragon_ward', 'loaded_dice'] },
+  };
+
+  function getEndlessWaveConfig(wave = 1) {
+    const w = Math.max(1, Math.floor(wave));
+    const isBossWave = w % 5 === 0;
+    let dice;
+    if (w <= 2) dice = _mkDice('dice_bamboo', 1, w - 1);
+    else if (w <= 4) dice = _mkDice('dice_copper', 2, w - 3);
+    else if (w <= 6) dice = _mkDice('dice_silver', 2, w - 4);
+    else if (w <= 9) dice = _mkDice('dice_lotus', 3, w - 6);
+    else if (w <= 12) dice = _mkDice('dice_jade', 3, w - 8);
+    else dice = _mkDice('dice_dragon', 3, Math.min(5, w - 10));
+
+    const potPool = ['tone_echo', 'bronze_seal', 'tiger_pulse', 'cold_mind', 'loaded_dice', 'dragon_ward', 'hex_mirror'];
+    const potCount = w <= 2 ? 0 : w <= 4 ? 1 : w <= 7 ? 2 : 3;
+    const potentials = [];
+    if (isBossWave) potentials.push('imperial_aura');
+    for (let i = 0; potentials.length < potCount && i < potPool.length; i++) {
+      const id = potPool[(w * 3 + i * 2) % potPool.length];
+      if (!potentials.includes(id)) potentials.push(id);
+    }
+
+    return {
+      wave: w,
+      isBossWave,
+      hpMult: 0.85 * (1 + (w - 1) * 0.16 + Math.max(0, w - 6) * 0.06) * (isBossWave ? 1.18 : 1.0),
+      atkMult: 1 + (w - 1) * 0.11,
+      postureBonus: Math.min(4, Math.floor((w - 1) / 3)),
+      dice,
+      potentials,
+      mistakeRate: Math.max(0.06, 0.34 - (w - 1) * 0.024),
+      doubleErrorRate: w >= 6 ? 0.12 : 0.35,
+      atbSec: Math.max(5.8, 15.0 - (w - 1) * 0.65),
+      clashSec: Math.max(2.15, 4.3 - (w - 1) * 0.16),
+      cardTierCap: Math.min(6, 2 + Math.floor((w - 1) / 2)),
+      noAids: w >= 8,
+    };
+  }
+
   window.VIET_DATA = {
     TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, SUBMAPS, LEAGUE_BOSSES, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES,
     DAILY_QUEST_POOL, ACHIEVEMENTS, STAR_MILESTONES, ROULETTE_REWARDS, ENDLESS_BLESSINGS,
     GACHA_CONFIG, HEROES, COSMETICS, RECIPE_TIERS, MATERIALS, FORGE_RECIPES, CARD_FORGE_TIERS,
+    CHAOS_DIE_EFFECTS, DICE_TYPES, DICE_SLOT_COSTS, DICE_COMBOS, ENEMY_POTENTIALS, ENEMY_DICE_LOADOUTS, getEndlessWaveConfig,
   };
 })();

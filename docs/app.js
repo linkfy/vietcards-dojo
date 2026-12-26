@@ -1422,6 +1422,12 @@
       clearTimeout(battle.autoNextTimer);
       battle.autoNextTimer = null;
     }
+    if (battle && battle.npcResolveTimer) {
+      clearTimeout(battle.npcResolveTimer);
+      battle.npcResolveTimer = null;
+    }
+    const throwStage = document.getElementById('npc-throw-stage');
+    if (throwStage) throwStage.innerHTML = '';
     clearBossSpeech();
     stopClashHum();
     FX.stopClash();
@@ -1815,11 +1821,12 @@
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     const rates = computeRates();
     const hb = getHeroBonuses();
-    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult);
-    const pMax = gym.postureMax || (gym.shield ? 5 : 3);
+    const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult * 1.15);
+    const pMax = Math.min(7, (gym.postureMax || (gym.shield ? 5 : 3)) + (mode === 'subboss' ? 0 : 1));
 
     const rematchMult = mode === 'gym' ? (1 + Math.max(0, state.badges.length - gym.order) * 0.10) : (isEndless ? 0.92 : 1.0);
-    const enemyMaxHp = Math.round(gym.hp * rematchMult);
+    const pacingMult = mode === 'subboss' ? 1.45 : mode === 'specialist' ? 1.55 : isEndless ? 1.35 : 1.65;
+    const enemyMaxHp = Math.round(gym.hp * rematchMult * pacingMult);
     battle = {
       mode: isEndless ? 'endless' : mode,
       encounter: gym,
@@ -1871,6 +1878,16 @@
       awaitingNext: false,
       comboRibbon: null,
       autoNextTimer: null,
+      usedRecipeIds: new Set(),
+      usedWordIds: new Set(),
+      usedTrapIds: new Set(),
+      usedClashWordIds: new Set(),
+      lastMissionKey: '',
+      lastTrapId: '',
+      lastClashWordId: '',
+      lastHandIds: [],
+      npcDuel: { plan: [], placed: 0, thresholds: [], revealed: false, outcome: null, note: '' },
+      npcResolveTimer: null,
       hand: [],
       dealKey: 0,
       finished: null, // 'win' | 'lose'
@@ -1959,13 +1976,14 @@
     if (battle.wave - 1 > (state.endless.bestWave || 0)) state.endless.bestWave = battle.wave - 1;
     recordQuestProgress('wave', 1);
     const nextGym = buildTournamentWaveEncounter(battle.wave, battle.gymId);
+    if (battle.npcResolveTimer) { clearTimeout(battle.npcResolveTimer); battle.npcResolveTimer = null; }
     const scale = 1 + (battle.wave - 1) * 0.14;
-    const pMax = (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0);
+    const pMax = Math.min(7, (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0));
     battle.gymId = nextGym.id;
     battle.encounter = nextGym;
     battle.regionId = nextGym.regionId || 'lan';
     battle.noAids = !!nextGym.noAids;
-    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * scale);
+    battle.enemyMaxHp = Math.round(nextGym.hp * 0.78 * scale * 1.35);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
     battle.posture = pMax;
@@ -2151,6 +2169,197 @@
     }, delayMs);
   }
 
+  function getMissionTargetIds(mission) {
+    if (!mission) return [];
+    if (mission.kind === 'recipe' && mission.recipe && Array.isArray(mission.recipe.cards)) return mission.recipe.cards.filter((id) => CARDS_MAP[id]);
+    if (mission.kind === 'word' && mission.card && CARDS_MAP[mission.card.id]) return [mission.card.id];
+    return [];
+  }
+
+  function pickWithoutRepeat(items, usedSet, getId, avoidId = '') {
+    if (!Array.isArray(items) || !items.length) return null;
+    const isFresh = (it) => !usedSet.has(getId(it));
+    let pool = items.filter((it) => isFresh(it) && (items.length <= 1 || getId(it) !== avoidId));
+    if (!pool.length) {
+      usedSet.clear();
+      pool = items.filter((it) => items.length <= 1 || getId(it) !== avoidId);
+    }
+    if (!pool.length) pool = items;
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
+    usedSet.add(getId(chosen));
+    return chosen;
+  }
+
+  function evaluateBoardCards(cardIds, targetIds) {
+    const tSet = new Set(targetIds || []);
+    let good = 0;
+    let bad = 0;
+    (cardIds || []).forEach((id) => {
+      if (tSet.has(id)) good += 1;
+      else bad += 1;
+    });
+    return { good, bad };
+  }
+
+  function getNpcMistakeRate(gym) {
+    if (!battle) return 0.2;
+    let rate = battle.mode === 'subboss'
+      ? 0.38
+      : battle.mode === 'specialist'
+        ? 0.26
+        : battle.isLeague
+          ? 0.13
+          : battle.mode === 'endless'
+            ? Math.max(0.14, 0.28 - (battle.wave || 1) * 0.02)
+            : 0.20;
+    if (battle.enemyHp < battle.enemyMaxHp * 0.35) rate += 0.08;
+    return Math.min(0.55, rate);
+  }
+
+  function resetNpcDuelState(gym, mission) {
+    if (!battle) return;
+    const targetIds = getMissionTargetIds(mission);
+    const gymWrong = (gym && Array.isArray(gym.allowedCards) ? gym.allowedCards : []).filter((id) => CARDS_MAP[id] && !targetIds.includes(id));
+    const wrongPool = gymWrong.length ? gymWrong : DATA.CARDS.map((c) => c.id).filter((id) => !targetIds.includes(id));
+    const willMistake = Math.random() < getNpcMistakeRate(gym);
+    let plan = [];
+    if (!willMistake || !wrongPool.length) {
+      plan = targetIds.map((id) => ({ cardId: id, isGood: true }));
+    } else if (targetIds.length <= 1) {
+      const badId = wrongPool[Math.floor(Math.random() * wrongPool.length)];
+      plan = [{ cardId: badId, isGood: false }];
+    } else {
+      plan = targetIds.map((id) => ({ cardId: id, isGood: true }));
+      const swapCount = (targetIds.length >= 3 && Math.random() < 0.35) ? 2 : 1;
+      const usedBad = new Set();
+      const idxs = plan.map((_, i) => i).sort(() => Math.random() - 0.5).slice(0, swapCount);
+      idxs.forEach((pos) => {
+        const cands = wrongPool.filter((id) => !usedBad.has(id));
+        const pick = (cands.length ? cands : wrongPool)[Math.floor(Math.random() * (cands.length ? cands.length : wrongPool.length))];
+        usedBad.add(pick);
+        plan[pos] = { cardId: pick, isGood: false };
+      });
+    }
+    const len = plan.length;
+    const thresholds = len <= 1 ? [54] : len === 2 ? [34, 72] : len === 3 ? [26, 55, 82] : [20, 42, 64, 84].slice(0, len);
+    battle.npcDuel = { plan, placed: 0, thresholds, revealed: false, outcome: null, note: '' };
+  }
+
+  function assignNextMission(gym, isFirstTurn = false) {
+    if (!battle) return;
+    if (!battle.usedRecipeIds) battle.usedRecipeIds = new Set();
+    if (!battle.usedWordIds) battle.usedWordIds = new Set();
+    const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
+    const cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
+    const freshRecipes = gymRecipes.filter((r) => !battle.usedRecipeIds.has(r.id));
+    const freshWords = cands.filter((c) => !battle.usedWordIds.has(c.id));
+
+    let pickRecipe = false;
+    if (gymRecipes.length > 0) {
+      if (isFirstTurn) {
+        pickRecipe = gym.order >= 2 || (!!gym.mixed && Math.random() < 0.6);
+      } else if (freshRecipes.length && freshWords.length) {
+        pickRecipe = Math.random() < 0.62;
+      } else if (freshRecipes.length) {
+        pickRecipe = Math.random() < 0.85;
+      } else if (freshWords.length) {
+        pickRecipe = Math.random() < 0.25;
+      } else {
+        pickRecipe = Math.random() < 0.62;
+      }
+    }
+
+    const bRef = battle;
+    const turnRef = battle.turn;
+    if (pickRecipe) {
+      const avoidId = (battle.lastMissionKey || '').startsWith('r:') ? battle.lastMissionKey.slice(2) : '';
+      const recipe = pickWithoutRepeat(gymRecipes, battle.usedRecipeIds, (r) => r.id, avoidId);
+      battle.lastMissionKey = 'r:' + recipe.id;
+      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
+      battle.mission = { kind: 'recipe', recipe, audioOnly };
+      if (audioOnly) {
+        setTimeout(() => {
+          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.recipe === recipe) {
+            playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
+          }
+        }, 220);
+      }
+    } else {
+      const avoidId = (battle.lastMissionKey || '').startsWith('w:') ? battle.lastMissionKey.slice(2) : '';
+      const wordPool = cands.length ? cands : [DATA.CARDS[0]];
+      const card = pickWithoutRepeat(wordPool, battle.usedWordIds, (c) => c.id, avoidId);
+      battle.lastMissionKey = 'w:' + card.id;
+      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.6;
+      battle.mission = { kind: 'word', card, audioOnly };
+      if (audioOnly) {
+        setTimeout(() => {
+          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.card === card) {
+            playNeuralAudio(card.audio, 1.0, null, card.vi);
+          }
+        }, 220);
+      }
+    }
+    resetNpcDuelState(gym, battle.mission);
+  }
+
+  function renderNpcPlayBar() {
+    const bar = document.getElementById('npc-play-bar');
+    if (!bar || !battle) return;
+    const gym = getActiveEncounter();
+    const d = battle.npcDuel || { plan: [], placed: 0, revealed: false, outcome: null, note: '' };
+    const total = Math.max(1, d.plan.length || 1);
+    const placed = Math.min(total, d.placed || 0);
+    const cardsHtml = Array.from({ length: total }).map((_, i) => {
+      if (i >= placed) return '<span class="npc-slot-empty" aria-hidden="true"></span>';
+      const entry = d.plan[i];
+      if (!d.revealed) {
+        return `<span class="npc-mini-card facedown" aria-label="Carta oculta del rival"><img src="assets/images/card_back.webp" alt="" /></span>`;
+      }
+      const c = CARDS_MAP[entry.cardId];
+      const lbl = c ? esc(c.vi) : '?';
+      return `<span class="npc-mini-card flipped ${entry.isGood ? 'is-good' : 'is-bad'}"><span class="npc-mc-txt">${lbl}</span><i class="npc-mc-mark">${entry.isGood ? '✓' : '✕'}</i></span>`;
+    }).join('');
+    let badgeText = placed === 0 ? 'Pensando…' : `${placed}/${total} en mesa`;
+    let badgeCls = '';
+    if (d.revealed && d.note) {
+      badgeText = d.note;
+      badgeCls = d.outcome === 'miss' ? 'is-good' : (d.outcome === 'hit' || d.outcome === 'counter') ? 'is-bad' : 'is-info';
+    } else if (placed > 0) {
+      badgeCls = 'is-live';
+    }
+    bar.innerHTML = `<span class="npc-bar-lbl">🃏 ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${cardsHtml}</div><span class="npc-bar-badge ${badgeCls}">${esc(badgeText)}</span>`;
+  }
+
+  function spawnNpcFaceDownFlight() {
+    const stage = document.getElementById('npc-throw-stage');
+    if (!stage) return;
+    const fly = document.createElement('div');
+    fly.className = 'npc-fly-back';
+    fly.innerHTML = '<img src="assets/images/card_back.webp" alt="" />';
+    stage.appendChild(fly);
+    setTimeout(() => { if (fly.isConnected) fly.remove(); }, 540);
+  }
+
+  function spawnNpcRevealBurst(entries, variant, bannerText, subText = '') {
+    const stage = document.getElementById('npc-throw-stage');
+    if (!stage) return;
+    const wrap = document.createElement('div');
+    wrap.className = `npc-reveal-burst ${variant || ''}`;
+    const cardsHtml = (entries || []).map((e, idx) => {
+      const c = CARDS_MAP[e.cardId];
+      const txt = c ? esc(c.vi) : '?';
+      return `<div class="npc-flip-card ${e.isGood ? 'is-good' : 'is-bad'}" style="--flip-delay:${idx * 90}ms">
+        <div class="npc-fc-inner">
+          <div class="npc-fc-back"><img src="assets/images/card_back.webp" alt="" /></div>
+          <div class="npc-fc-front"><span class="npc-fc-vi">${txt}</span><span class="npc-fc-mark">${e.isGood ? '✓' : '✕'}</span></div>
+        </div>
+      </div>`;
+    }).join('');
+    wrap.innerHTML = `<div class="npc-reveal-banner"><strong>${esc(bannerText)}</strong>${subText ? `<span>${esc(subText)}</span>` : ''}</div><div class="npc-reveal-cards">${cardsHtml}</div>`;
+    stage.appendChild(wrap);
+    setTimeout(() => { if (wrap.isConnected) wrap.remove(); }, 1380);
+  }
+
   function buildTacticalHand(gym, mission) {
     const ownedIds = Object.keys(state.cards);
     const activeWeak = getActiveWeakType(gym);
@@ -2178,22 +2387,28 @@
       return a;
     };
 
-    // 3. Guarantee at least one weakType card
-    const weakPool = shuffle(basePool.filter((id) => CARDS_MAP[id].type === activeWeak && !handSet.has(id)));
+    const prevHand = new Set(battle && Array.isArray(battle.lastHandIds) ? battle.lastHandIds : []);
+    const preferFresh = (arr) => [
+      ...shuffle(arr.filter((id) => !prevHand.has(id))),
+      ...shuffle(arr.filter((id) => prevHand.has(id))),
+    ];
+
+    // 3. Guarantee at least one weakType card (preferring fresh cards)
+    const weakPool = preferFresh(basePool.filter((id) => CARDS_MAP[id].type === activeWeak && !handSet.has(id)));
     if (weakPool.length && !Array.from(handSet).some((id) => CARDS_MAP[id].type === activeWeak) && handSet.size < 6) {
       handSet.add(weakPool[0]);
     }
 
-    // 4. Guarantee at least one tone pair for Resonancia Tonal
+    // 4. Guarantee at least one tone pair for Resonancia Tonal (preferring fresh cards)
     if (handSet.size < 6) {
       const existingTones = new Set();
       handSet.forEach((id) => (CARDS_MAP[id].tones || []).forEach((t) => existingTones.add(t)));
-      const pairCandidate = shuffle(basePool.filter((id) => !handSet.has(id) && (CARDS_MAP[id].tones || []).some((t) => existingTones.has(t))));
+      const pairCandidate = preferFresh(basePool.filter((id) => !handSet.has(id) && (CARDS_MAP[id].tones || []).some((t) => existingTones.has(t))));
       if (pairCandidate.length) handSet.add(pairCandidate[0]);
     }
 
-    // 5. Fill remaining slots up to 6 (tactical 3x2 grid)
-    for (const id of shuffle(basePool)) {
+    // 5. Fill remaining slots up to 6 (tactical 3x2 grid, preferring fresh distractors)
+    for (const id of preferFresh(basePool)) {
       if (handSet.size >= 6) break;
       handSet.add(id);
     }
@@ -2202,7 +2417,9 @@
       handSet.add(c.id);
     }
 
-    return shuffle(Array.from(handSet)).slice(0, 6);
+    const finalHand = shuffle(Array.from(handSet)).slice(0, 6);
+    if (battle) battle.lastHandIds = [...finalHand];
+    return finalHand;
   }
 
   function dealTacticalTurn(isFirstTurn = false) {
@@ -2232,34 +2449,7 @@
     lastAtbTickStep = -1;
     pauseAtbBrief(isFirstTurn ? 4400 : 2000);
 
-    const pickRecipe = gymRecipes.length > 0 && (isFirstTurn ? (gym.order >= 2) : Math.random() < 0.72);
-    const bRef = battle;
-    const turnRef = battle.turn;
-    if (pickRecipe) {
-      const recipe = gymRecipes[Math.floor(Math.random() * gymRecipes.length)];
-      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.7;
-      battle.mission = { kind: 'recipe', recipe, audioOnly };
-      if (audioOnly) {
-        setTimeout(() => {
-          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.recipe === recipe) {
-            playNeuralAudio(recipe.audio, 1.0, null, recipe.vi);
-          }
-        }, 220);
-      }
-    } else {
-      const cands = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
-      const card = cands[Math.floor(Math.random() * cands.length)] || DATA.CARDS[0];
-      const audioOnly = !battle.noAids && !isFirstTurn && Math.random() < gym.audioOnlyRate * 0.6;
-      battle.mission = { kind: 'word', card, audioOnly };
-      if (audioOnly) {
-        setTimeout(() => {
-          if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.finished && battle.mission && battle.mission.card === card) {
-            playNeuralAudio(card.audio, 1.0, null, card.vi);
-          }
-        }, 220);
-      }
-    }
-
+    assignNextMission(gym, isFirstTurn);
     battle.hand = buildTacticalHand(gym, battle.mission);
   }
 
@@ -2503,7 +2693,24 @@
       });
       const specTonesF = gym.specialty && Array.isArray(gym.specialty.bonusTones) ? gym.specialty.bonusTones : null;
       const specHitF = !!specTonesF && playedIds.some((id) => ((CARDS_MAP[id] && CARDS_MAP[id].tones) || []).some((t) => specTonesF.includes(t)));
-      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
+      const npcOnTableF = (battle.npcDuel && Array.isArray(battle.npcDuel.plan)) ? battle.npcDuel.plan.slice(0, battle.npcDuel.placed || 0) : [];
+      const npcGoodF = npcOnTableF.filter((x) => x.isGood).length;
+      const npcBadF = npcOnTableF.filter((x) => !x.isGood).length;
+      const npcGuardMultF = 1 - Math.min(0.36, npcGoodF * 0.12);
+      const npcVulnMultF = 1 + Math.min(0.45, npcBadF * 0.15);
+      const boardDmgMultF = Math.max(0.60, Math.min(1.50, npcGuardMultF * npcVulnMultF));
+      let boardNoteF = '';
+      if (npcOnTableF.length > 0) {
+        const pctDiffF = Math.round((boardDmgMultF - 1) * 100);
+        if (npcGoodF > 0 && npcBadF === 0) boardNoteF = `🛡 Rival ${pctDiffF}%`;
+        else if (npcBadF > 0 && npcGoodF === 0) boardNoteF = `💥 Error rival +${pctDiffF}%`;
+        else boardNoteF = `⚖ Mesa ${pctDiffF >= 0 ? '+' : ''}${pctDiffF}%`;
+        battle.npcDuel.revealed = true;
+        battle.npcDuel.outcome = npcBadF > 0 && npcGoodF === 0 ? 'miss' : 'info';
+        battle.npcDuel.note = boardNoteF;
+        playSfx('cardFlip');
+      }
+      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * (specHitF ? 1.2 : 1.0) * favMult * breakMult * dragonMult * chiliMult * boardDmgMultF);
       const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0) + (specHitF ? 1 : 0) + (rt.cur.postureExtra || 0);
       const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
       const mainToneInfo = DATA.TONES[tones[0] || 'ngang'] || { name: 'Ngang', glowColor: '#ffd24c' };
@@ -2565,7 +2772,8 @@
           FX.burstArena(true, resonanceTone ? ['#ff4da0', '#ffd24c', '#38e6b4'] : ['#ffd24c', '#38e6b4', '#fff6d9'], 24);
           fusionHitCoins = rewardHitCoins(playedIds, (isMissionHit ? 1.45 : 1.15) * (rt.cur.coinMult || 1));
           chargeOverdrive(isMissionHit ? 38 : 28);
-          const banner = isMissionHit ? '¡CRÍTICO FRASE!' : specHitF ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
+          const bannerBaseF = isMissionHit ? '¡CRÍTICO FRASE!' : specHitF ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
+          const banner = boardNoteF ? `${bannerBaseF} · ${boardNoteF}` : bannerBaseF;
           triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${fusionOneMoreMsg}`, 'fusion', fusionHitCoins > 0 ? `+${fusionHitCoins} ₫` : null);
           showBossSpeech([{ vi: 'Câu hay!', es: '¡buena frase!' }], { stepMs: 200, holdMs: 1200 });
           logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
@@ -2579,6 +2787,30 @@
             triggerPostureBreak(gym);
           }
           if (isNewPhrase) toast(`📘 Guardada: ${exact.vi}`);
+          if (isMissionHit) {
+            battle.enemyAtb = 0;
+            if (npcOnTableF.length > 0) chargeOverdrive(8);
+            if (battle.energy > 0) {
+              battle.eliminatedIds = [];
+              battle.lanternTargetId = null;
+              battle.hintRevealed = false;
+              battle.dealKey += 1;
+              assignNextMission(gym, false);
+              battle.hand = buildTacticalHand(gym, battle.mission);
+            }
+          } else {
+            battle.enemyAtb = Math.max(0, battle.enemyAtb - 18);
+            if (npcOnTableF.length > 0 && battle.npcDuel) {
+              setTimeout(() => {
+                if (battle !== bRef || battle.finished || battle.busyAction || battle.phase !== 'player') return;
+                battle.npcDuel.revealed = false;
+                battle.npcDuel.note = '';
+                battle.npcDuel.outcome = null;
+                battle.npcDuel.placed = battle.npcDuel.thresholds.filter((t) => battle.enemyAtb >= t).length;
+                renderNpcPlayBar();
+              }, 900);
+            }
+          }
           if (battle.energy <= 0) {
             setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 520);
           } else {
@@ -2598,6 +2830,26 @@
 
     const isMissionHit = battle.mission && battle.mission.kind === 'word' && battle.mission.card && battle.mission.card.id === cid;
     const isShielded = gym.shield && !battle.breakStunned && battle.posture > 0 && !hasWeak && !battle.chiliActive;
+    const targetIdsS = getMissionTargetIds(battle.mission);
+    const npcOnTableS = (battle.npcDuel && Array.isArray(battle.npcDuel.plan)) ? battle.npcDuel.plan.slice(0, battle.npcDuel.placed || 0) : [];
+    const npcGoodS = npcOnTableS.filter((x) => x.isGood).length;
+    const npcBadS = npcOnTableS.filter((x) => !x.isGood).length;
+    const playerGoodS = targetIdsS.includes(cid) ? 1 : 0;
+    const shouldNpcCounter = npcOnTableS.length > 0 && (npcGoodS > playerGoodS || (npcGoodS >= 2 && !isMissionHit));
+    const npcGuardMultS = 1 - Math.min(0.36, npcGoodS * 0.12);
+    const npcVulnMultS = 1 + Math.min(0.45, npcBadS * 0.15);
+    const boardDmgMultS = Math.max(0.60, Math.min(1.50, npcGuardMultS * npcVulnMultS));
+    let boardNoteS = '';
+    if (npcOnTableS.length > 0) {
+      const pctDiffS = Math.round((boardDmgMultS - 1) * 100);
+      if (npcGoodS > 0 && npcBadS === 0) boardNoteS = `🛡 Rival ${pctDiffS}%`;
+      else if (npcBadS > 0 && npcGoodS === 0) boardNoteS = `💥 Error rival +${pctDiffS}%`;
+      else boardNoteS = `⚖ Mesa ${pctDiffS >= 0 ? '+' : ''}${pctDiffS}%`;
+      battle.npcDuel.revealed = true;
+      battle.npcDuel.outcome = npcBadS > 0 && npcGoodS === 0 ? 'miss' : 'info';
+      battle.npcDuel.note = boardNoteS;
+      playSfx('cardFlip');
+    }
     const pwr = getCardPower(cid, true);
     const dmg = Math.max(8, Math.round(
       (pwr + rates.atkBonus * 0.55)
@@ -2611,6 +2863,7 @@
       * hbAtk.atkMult
       * (gym.specialty && Array.isArray(gym.specialty.bonusTones) && ((card.tones || []).some((t) => gym.specialty.bonusTones.includes(t))) ? 1.2 : 1.0)
       * (isShielded ? 0.38 : 1.0)
+      * boardDmgMultS
     ));
     const specHitS = !!(gym.specialty && Array.isArray(gym.specialty.bonusTones) && (card.tones || []).some((t) => gym.specialty.bonusTones.includes(t)));
     const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1) + (specHitS ? 1 : 0);
@@ -2670,7 +2923,8 @@
         FX.burstArena(true, [toneColor, '#fff6d9'], isShielded ? 10 : 18);
         const hitCoins = rewardHitCoins([cid], isMissionHit ? 1.35 : 1.0);
         chargeOverdrive(isMissionHit ? 26 : 18);
-        const banner = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : specHitS ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : null;
+        const bannerBaseS = isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : specHitS ? '🎯 ¡DOMINIO DEL TEMA!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : hasWeak ? '¡DÉBIL ×1.3!' : '';
+        const banner = [bannerBaseS, boardNoteS].filter(Boolean).join(' · ') || null;
         triggerFx(isShielded ? `🛡 -${dmg}` : `-${dmg}`, isShielded ? 'shield' : '', 'slash', banner ? `${banner}${oneMoreMsg}` : (oneMoreMsg ? oneMoreMsg.slice(3) : null), isMissionHit || resonanceTone ? 'fusion' : '', hitCoins > 0 ? `+${hitCoins} ₫` : null);
         logTurnEntry({ vi: card.vi, es: card.spoken, audio: card.audio, tone: mainTone, missed: false });
       },
@@ -2681,6 +2935,34 @@
         if (checkVictory(gym)) return;
         if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
           triggerPostureBreak(gym);
+        }
+        if (shouldNpcCounter && !battle.breakStunned && battle.posture > 0 && battle.enemyHp > 0) {
+          triggerNpcCounterattack(gym, npcOnTableS, isMissionHit);
+          return;
+        }
+        if (isMissionHit) {
+          battle.enemyAtb = 0;
+          if (npcOnTableS.length > 0) chargeOverdrive(8);
+          if (battle.energy > 0) {
+            battle.eliminatedIds = [];
+            battle.lanternTargetId = null;
+            battle.hintRevealed = false;
+            battle.dealKey += 1;
+            assignNextMission(gym, false);
+            battle.hand = buildTacticalHand(gym, battle.mission);
+          }
+        } else {
+          battle.enemyAtb = Math.max(0, battle.enemyAtb - 18);
+          if (npcOnTableS.length > 0 && battle.npcDuel) {
+            setTimeout(() => {
+              if (battle !== bRef || battle.finished || battle.busyAction || battle.phase !== 'player') return;
+              battle.npcDuel.revealed = false;
+              battle.npcDuel.note = '';
+              battle.npcDuel.outcome = null;
+              battle.npcDuel.placed = battle.npcDuel.thresholds.filter((t) => battle.enemyAtb >= t).length;
+              renderNpcPlayBar();
+            }, 900);
+          }
         }
         if (battle.energy <= 0) {
           setTimeout(() => { if (battle === bRef && battle.turn === turnRef) endPlayerAssault(); }, 480);
@@ -2721,6 +3003,210 @@
     startEnemyClash();
   }
 
+  function triggerNpcCounterattack(gym, npcOnTable, wasMissionHit) {
+    if (!battle || battle.finished) return;
+    battle.busyAction = true;
+    const bRef = battle;
+    const npcGood = (npcOnTable || []).filter((x) => x.isGood).length;
+    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
+    const phaseMult = battle.phase2Active ? 1.15 : 1.0;
+
+    battle.npcDuel.revealed = true;
+    battle.npcDuel.outcome = 'counter';
+    battle.npcDuel.note = '⚡ CONTRAATAQUE';
+    renderNpcPlayBar();
+    spawnNpcRevealBurst(npcOnTable, 'npc-counter', '⚡ ¡CONTRAATAQUE RIVAL!', `${npcGood} buena${npcGood === 1 ? '' : 's'} en mesa`);
+    playSfx('cardFlip');
+    playSfx('hit');
+    animateSpriteLunge('enemy-sprite', false);
+    animateSpriteHit('player-sprite', true);
+    const firstGood = (npcOnTable || []).find((x) => x.isGood && CARDS_MAP[x.cardId]);
+    if (firstGood && CARDS_MAP[firstGood.cardId].audio) {
+      playNeuralAudio(CARDS_MAP[firstGood.cardId].audio, 1.0, null, CARDS_MAP[firstGood.cardId].vi);
+    }
+
+    let raw = Math.max(7, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (0.55 + npcGood * 0.18)));
+    if (battle.guardActive) {
+      raw = Math.max(3, Math.round(raw * 0.4));
+      battle.guardActive = false;
+    }
+    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+    battle.playerHp = Math.max(0, battle.playerHp - raw);
+    battle.streak = 0;
+    FX.burstArena(false, ['#ff6b4a', '#ffd24c'], 16);
+    triggerFx(`-${raw}`, 'enemy', 'slash', '⚡ ¡CONTRAATAQUE RIVAL!', 'enemy', null);
+    showBossSpeech([{ vi: 'Phản công!', es: '¡contraataque!' }], { stepMs: 200, holdMs: 1200 });
+    patchBattleUI();
+
+    battle.npcResolveTimer = setTimeout(() => {
+      if (battle !== bRef || battle.finished) return;
+      battle.busyAction = false;
+      battle.npcResolveTimer = null;
+      if (battle.playerHp <= 0) {
+        handleDefeat(gym);
+        patchBattleUI();
+        return;
+      }
+      battle.enemyAtb = 0;
+      if (wasMissionHit && battle.energy > 0) {
+        battle.eliminatedIds = [];
+        battle.lanternTargetId = null;
+        battle.hintRevealed = false;
+        battle.dealKey += 1;
+        assignNextMission(gym, false);
+        battle.hand = buildTacticalHand(gym, battle.mission);
+      } else {
+        resetNpcDuelState(gym, battle.mission);
+      }
+      if (battle.energy <= 0) {
+        endPlayerAssault();
+        return;
+      }
+      pauseAtbBrief(1500);
+      patchBattleUI();
+    }, 1250);
+  }
+
+  function resolveNpcCardAttack() {
+    if (!battle || battle.finished || battle.phase !== 'player' || battle.busyAction || battle.cinemaOpen || battle.vsIntroOpen) return;
+    const gym = getActiveEncounter();
+    const bRef = battle;
+    battle.busyAction = true;
+
+    if (!battle.npcDuel || !battle.npcDuel.plan || !battle.npcDuel.plan.length) {
+      resetNpcDuelState(gym, battle.mission);
+    }
+    const npcDuel = battle.npcDuel;
+    npcDuel.placed = npcDuel.plan.length;
+    npcDuel.revealed = true;
+    const npcOnTable = npcDuel.plan;
+    const npcGood = npcOnTable.filter((x) => x.isGood).length;
+    const npcBad = npcOnTable.filter((x) => !x.isGood).length;
+    const targetIds = getMissionTargetIds(battle.mission);
+    const { good: playerGood, bad: playerBad } = evaluateBoardCards(battle.slots, targetIds);
+    const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
+    const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
+    const phaseMult = battle.phase2Active ? 1.2 : 1.0;
+
+    if (npcBad > 0) {
+      // NPC made a mistake!
+      npcDuel.outcome = 'miss';
+      npcDuel.note = '😅 ¡ERROR RIVAL!';
+      renderNpcPlayBar();
+      playSfx('cardFlip');
+      playSfx('error');
+      animateSpriteHit('enemy-sprite', false);
+      spawnNpcRevealBurst(npcOnTable, 'npc-miss', '😅 ¡EL RIVAL SE EQUIVOCÓ!', '+1⚡ · Postura rival -1');
+      showBossSpeech([{ vi: 'Ôi!', es: '¡uy!' }, { vi: 'Nhầm rồi!', es: '¡me equivoqué!' }], { stepMs: 200, holdMs: 1350 });
+      battle.posture = Math.max(0, battle.posture - 1);
+      battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
+      chargeOverdrive(12);
+
+      if (playerGood > npcGood) {
+        const counterDmg = Math.round(24 + playerGood * 15);
+        battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+        battle.enemyHp = Math.max(0, battle.enemyHp - counterDmg);
+        animateSpriteLunge('player-sprite', true);
+        FX.burstArena(true, ['#38e6b4', '#ffd24c'], 20);
+        triggerFx(`-${counterDmg}!`, 'fusion', 'slash', '⚡ ¡TU CONTRAATAQUE!', 'fusion', '+1⚡');
+      } else {
+        triggerFx('¡FALLO!', 'eff', 'parry', '😅 ¡SE EQUIVOCÓ! +1⚡', 'fusion', null);
+      }
+      patchBattleUI();
+
+      battle.npcResolveTimer = setTimeout(() => {
+        if (battle !== bRef || battle.finished) return;
+        battle.busyAction = false;
+        battle.npcResolveTimer = null;
+        battle.enemyAtb = 0;
+        if (checkVictory(gym)) return;
+        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
+          triggerPostureBreak(gym);
+        }
+        resetNpcDuelState(gym, battle.mission);
+        pauseAtbBrief(1500);
+        patchBattleUI();
+      }, 1350);
+      return;
+    }
+
+    // NPC answered correctly and attacks first!
+    const pGuardMult = 1 - Math.min(0.42, playerGood * 0.14);
+    const pVulnMult = 1 + Math.min(0.48, playerBad * 0.16);
+    const pBoardMult = Math.max(0.55, Math.min(1.55, pGuardMult * pVulnMult));
+    const pctDiff = Math.round((pBoardMult - 1) * 100);
+    let note = '🃏 ¡LANZÓ PRIMERO!';
+    if (playerGood > 0 && playerBad === 0) note = `🛡 Tu mesa ${pctDiff}%`;
+    else if (playerBad > 0 && playerGood === 0) note = `⚠ Mal puesta +${pctDiff}%`;
+    else if (playerGood > 0 && playerBad > 0) note = `⚖ Mesa ${pctDiff >= 0 ? '+' : ''}${pctDiff}%`;
+
+    const m = battle.mission;
+    const isRecipe = m && m.kind === 'recipe' && m.recipe;
+    let raw = Math.max(8, Math.round(gym.enemyAtk * diff.enemyAtkMult * phaseMult * waveScale * (isRecipe ? 1.05 : 0.85) * pBoardMult));
+    if (battle.guardActive) {
+      raw = Math.max(4, Math.round(raw * 0.4));
+      battle.guardActive = false;
+      note = `${note} · 🛡 Guardia`;
+    }
+
+    npcDuel.outcome = 'hit';
+    npcDuel.note = note;
+    renderNpcPlayBar();
+    playSfx('cardFlip');
+    playSfx('hit');
+    animateSpriteLunge('enemy-sprite', false);
+    animateSpriteHit('player-sprite', true);
+    if (isRecipe && m.recipe.audio) playNeuralAudio(m.recipe.audio, 1.0, null, m.recipe.vi);
+    else if (m && m.kind === 'word' && m.card && m.card.audio) playNeuralAudio(m.card.audio, 1.0, null, m.card.vi);
+    spawnNpcRevealBurst(npcOnTable, 'npc-hit', `🃏 ¡${gym.name} LANZÓ PRIMERO!`, note);
+
+    battle.prevPlayerPct = Math.round((battle.playerHp / battle.playerMaxHp) * 100);
+    battle.playerHp = Math.max(0, battle.playerHp - raw);
+    battle.streak = 0;
+    battle.bossCharge = Math.min(3, battle.bossCharge + 1);
+    FX.burstArena(false, ['#ff5c5c', '#ffd24c'], 18);
+
+    // If NPC only attacked with 1 card and player had more good cards on table -> counter!
+    let playerCounterTxt = '';
+    if (npcOnTable.length === 1 && playerGood > npcGood && battle.playerHp > 0) {
+      const cDmg = Math.round(20 + playerGood * 14);
+      battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
+      battle.enemyHp = Math.max(0, battle.enemyHp - cDmg);
+      playerCounterTxt = ` · ⚡ ¡CONTRAS ${cDmg}!`;
+      FX.burstArena(true, ['#38e6b4', '#ffd24c'], 14);
+    }
+
+    triggerFx(`-${raw}`, 'enemy', 'slash', `${note}${playerCounterTxt}`, 'enemy', null);
+    if (isRecipe) logTurnEntry({ vi: m.recipe.vi, es: m.recipe.spoken, audio: m.recipe.audio, tone: 'ngang', missed: true });
+    else if (m && m.card) logTurnEntry({ vi: m.card.vi, es: m.card.spoken, audio: m.card.audio, tone: (m.card.tones && m.card.tones[0]) || 'ngang', missed: true });
+    patchBattleUI();
+
+    battle.npcResolveTimer = setTimeout(() => {
+      if (battle !== bRef || battle.finished) return;
+      battle.busyAction = false;
+      battle.npcResolveTimer = null;
+      battle.enemyAtb = 0;
+      if (battle.playerHp <= 0) {
+        handleDefeat(gym);
+        patchBattleUI();
+        return;
+      }
+      if (checkVictory(gym)) return;
+      battle.turn += 1;
+      battle.slots = [];
+      battle.eliminatedIds = [];
+      battle.lanternTargetId = null;
+      battle.hintRevealed = false;
+      battle.dealKey += 1;
+      battle.energy = battle.turnEnergyStart;
+      assignNextMission(gym, false);
+      battle.hand = buildTacticalHand(gym, battle.mission);
+      pauseAtbBrief(1800);
+      patchBattleUI();
+    }, 1450);
+  }
+
   function buildClashStep(gym, forceSpecialStep = 0) {
     const isNoAids = !!battle.noAids;
     const focusList = Array.isArray(gym.focusTraps) ? gym.focusTraps.map((id) => TRAPS_MAP[id]).filter(Boolean) : [];
@@ -2731,7 +3217,9 @@
     const useTrap = !isNoAids && gym.trapRate > 0 && eligibleTraps.length > 0 && (forceSpecialStep > 0 || Math.random() < trapChance);
 
     if (useTrap) {
-      const trap = eligibleTraps[Math.floor(Math.random() * eligibleTraps.length)];
+      if (!battle.usedTrapIds) battle.usedTrapIds = new Set();
+      const trap = pickWithoutRepeat(eligibleTraps, battle.usedTrapIds, (t) => t.id, battle.lastTrapId || '');
+      battle.lastTrapId = trap.id;
       const answerIdx = Math.floor(Math.random() * trap.options.length);
       const answer = trap.options[answerIdx];
       return {
@@ -2753,10 +3241,13 @@
 
     // Ear duel clash (or inverse ES→VI text-only clash in noAids battles)
     const pool = gym.allowedCards.map((id) => CARDS_MAP[id]).filter(Boolean);
-    const shuffled = [...pool].sort(() => Math.random() - 0.5);
-    const picks = shuffled.slice(0, Math.min(3, shuffled.length));
-    const answerIdx = Math.floor(Math.random() * picks.length);
-    const answer = picks[answerIdx];
+    if (!battle.usedClashWordIds) battle.usedClashWordIds = new Set();
+    const curWordAvoid = (battle.mission && battle.mission.kind === 'word' && battle.mission.card) ? battle.mission.card.id : '';
+    const answer = pickWithoutRepeat(pool, battle.usedClashWordIds, (c) => c.id, battle.lastClashWordId || curWordAvoid);
+    battle.lastClashWordId = answer.id;
+    const distractors = pool.filter((c) => c.id !== answer.id).sort(() => Math.random() - 0.5).slice(0, Math.min(2, Math.max(0, pool.length - 1)));
+    const picks = [answer, ...distractors].sort(() => Math.random() - 0.5);
+    const answerIdx = picks.findIndex((c) => c.id === answer.id);
     if (isNoAids) {
       return {
         kind: 'ear',
@@ -3031,7 +3522,9 @@
 
       const gym = getActiveEncounter();
       const bellSlow = 1 + (state.relics.goldBell || 0) * 0.14;
-      const effectiveSec = Math.max(10, ((gym.atbSec || 14) + 5) * bellSlow);
+      const diffAddSec = state.difficulty === 'aprendiz' ? 4 : state.difficulty === 'maestro' ? -2.5 : 0;
+      const phaseSpeedMult = battle.phase2Active ? 0.88 : 1.0;
+      const effectiveSec = Math.max(8.5, ((gym.atbSec || 14) + 5 + diffAddSec) * bellSlow * phaseSpeedMult);
       battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
       if (fill) {
         fill.style.width = `${battle.enemyAtb.toFixed(1)}%`;
@@ -3039,14 +3532,23 @@
       }
       if (arena) arena.classList.toggle('arena-danger', battle.enemyAtb >= 76);
 
+      if (battle.npcDuel && !battle.npcDuel.revealed && battle.npcDuel.placed < battle.npcDuel.plan.length) {
+        const nextThr = battle.npcDuel.thresholds[battle.npcDuel.placed];
+        if (typeof nextThr === 'number' && battle.enemyAtb >= nextThr) {
+          battle.npcDuel.placed += 1;
+          playSfx('cardPick');
+          spawnNpcFaceDownFlight();
+          renderNpcPlayBar();
+        }
+      }
+
       if (battle.enemyAtb >= 74 && !battle.tauntShownForTurn && battle.mission && !battle.mission.audioOnly) {
         battle.tauntShownForTurn = true;
         const t = gym.taunts ? gym.taunts[Math.floor(Math.random() * gym.taunts.length)] : [{ vi: 'Nhanh lên!', es: '¡date prisa!' }];
         showBossSpeech(t, { stepMs: 210, holdMs: 1650 });
       }
       if (battle.enemyAtb >= 100) {
-        battle.enemyAtb = 0;
-        endPlayerAssault();
+        resolveNpcCardAttack();
       }
     }, 100);
   }
@@ -3966,10 +4468,14 @@
           </div>
 
           <div id="battle-fx-overlay"></div>
+          <div class="npc-throw-stage" id="npc-throw-stage" aria-hidden="true"></div>
           <div id="battle-combo-ribbon"></div>
         </div>
 
-        <div id="boss-speech-slot" class="boss-speech-slot"></div>
+        <div class="battle-duel-dock">
+          <div id="npc-play-bar" class="npc-play-bar" aria-live="polite"></div>
+          <div id="boss-speech-slot" class="boss-speech-slot"></div>
+        </div>
         <div id="battle-prompt-slot"></div>
         <div id="battle-tray-slot"></div>
       </div>
@@ -4129,6 +4635,7 @@
     if (fxOv) {
       fxOv.innerHTML = `${renderVfxSvg(battle.vfxType)}${battle.effText ? `<div class="eff-banner ${battle.effKind}">${esc(battle.effText)}</div>` : ''}${battle.popText ? `<div class="dmg-pop ${battle.popKind}">${esc(battle.popText)}</div>` : ''}${battle.coinBurstText ? `<div class="coin-burst">${esc(battle.coinBurstText)}</div>` : ''}`;
     }
+    renderNpcPlayBar();
 
     const promptSlot = document.getElementById('battle-prompt-slot');
     const traySlot = document.getElementById('battle-tray-slot');
@@ -6053,7 +6560,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 8.3 · Modo Inverso ES→VI</div>
+      <div class="version-stamp">VietCards Dojo · Versión 8.4 · Duelo de Cartas &amp; Sin Repeticiones</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

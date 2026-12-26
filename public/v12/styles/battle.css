@@ -1,0 +1,681 @@
+/* VietCards Dojo v12 — Battle & Phase 2 Lobby Layout
+ * Portrait-first 390x844 and 375x667 safe. No bottom navigation in battle.
+ * Zero !important. Minimum readable font-size: 13px.
+ */
+
+/* Lobby selector de Fase 2 */
+.v12-lobby {
+  min-height: 100dvh;
+  padding: 20px 16px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.v12-lobby-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v12-kicker {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-gold);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.v12-lobby-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--lacquer-ivory);
+}
+
+.v12-lobby-sub {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+.v12-rival-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v12-rival-card {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.v12-rival-card-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.v12-avatar {
+  width: 56px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--lacquer-gold);
+  object-fit: cover;
+  object-position: top center;
+  background: #2D1B18;
+  flex-shrink: 0;
+}
+
+.v12-avatar.is-sm {
+  width: 42px;
+  height: 42px;
+}
+
+.v12-avatar.is-lg {
+  width: 78px;
+  height: 78px;
+  border-width: 3px;
+  box-shadow: var(--shadow-gold);
+}
+
+.v12-rival-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v12-rival-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-rival-role {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted-on-paper);
+}
+
+.v12-rival-tag {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  background: rgba(181, 43, 36, 0.14);
+  color: var(--lacquer-vermilion);
+}
+
+.v12-rival-tag.is-hard {
+  background: rgba(22, 17, 16, 0.9);
+  color: var(--lacquer-gold);
+}
+
+.v12-rival-stats {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(30, 24, 21, 0.14);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted-on-paper);
+}
+
+.v12-back-link {
+  margin-top: auto;
+  text-align: center;
+  padding: 10px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  text-decoration: underline;
+}
+
+/* Pantalla principal de batalla */
+.v12-battle {
+  min-height: 100dvh;
+  padding: 10px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v12-battle-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v12-turn-pill {
+  padding: 6px 12px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-gold);
+  background: rgba(35, 26, 23, 0.95);
+  color: var(--lacquer-gold);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-turn-pill.is-rival {
+  border-color: var(--lacquer-vermilion);
+  background: rgba(181, 43, 36, 0.28);
+  color: #FFD1CD;
+}
+
+.v12-enemy-bar {
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.v12-enemy-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.v12-enemy-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.v12-enemy-name-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v12-enemy-name {
+  font-family: var(--font-display);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--lacquer-ivory);
+}
+
+.v12-hp-num {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-gold);
+  font-variant-numeric: tabular-nums;
+}
+
+.v12-enemy-trait {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.v12-status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.v12-status-box {
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.v12-status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-status-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.v12-status-label.is-streak {
+  color: var(--lacquer-gold);
+}
+
+/* Escenarios de turno */
+.v12-stage-player,
+.v12-stage-rival {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  animation: v12Pop 0.28s ease-out;
+}
+
+/* Misión en papel dó */
+.v12-mission {
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.v12-mission-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v12-mission-tag {
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-vermilion);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.v12-mission-text {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--lacquer-ink);
+}
+
+/* Bandeja de frase */
+.v12-tray {
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-tray.is-ready {
+  border-color: var(--border-gold);
+}
+
+.v12-tray-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.v12-tray-slots {
+  min-height: 44px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.v12-tray-empty {
+  width: 100%;
+  text-align: center;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed rgba(239, 230, 213, 0.24);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+
+.v12-tray-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--lacquer-paper);
+  color: var(--lacquer-ink);
+  border: 2px solid var(--lacquer-gold);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+}
+
+.v12-tray-chip-num {
+  font-size: var(--fs-xs);
+  color: var(--lacquer-vermilion);
+}
+
+.v12-tray-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.v12-tray-actions .v12-btn-primary {
+  flex: 1;
+}
+
+/* Mano 2x2 */
+.v12-hand-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: auto;
+}
+
+.v12-hand-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.v12-hand-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+/* Tarjeta de resultado (dado o golpe débil) */
+.v12-result {
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-color: var(--lacquer-gold);
+}
+
+.v12-result.is-weak {
+  background: rgba(194, 59, 51, 0.18);
+  border: 1px solid var(--state-danger);
+  border-radius: var(--radius-md);
+}
+
+.v12-result.is-block {
+  background: rgba(45, 106, 91, 0.24);
+  border: 1px solid #4CA58F;
+  border-radius: var(--radius-md);
+}
+
+.v12-result-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.v12-die-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--lacquer-gold);
+}
+
+.v12-dmg-num {
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--lacquer-ivory);
+  font-variant-numeric: tabular-nums;
+}
+
+.v12-result-text {
+  margin: 0;
+  font-size: var(--fs-xs);
+  color: var(--lacquer-ivory);
+}
+
+.v12-result-fix {
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--lacquer-gold);
+}
+
+/* Turno rival */
+.v12-rival-arena {
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  text-align: center;
+  border-color: var(--border-gold);
+  background: radial-gradient(circle at 50% 0%, rgba(181, 43, 36, 0.34), rgba(35, 26, 23, 0.98) 70%);
+}
+
+.v12-rival-hero-name {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  color: var(--lacquer-ivory);
+}
+
+.v12-rival-hero-trait {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--lacquer-gold);
+}
+
+.v12-rival-cards-block {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-rival-cards-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.v12-defense-panel {
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.v12-defense-question {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-md);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-defense-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.v12-defense-btn {
+  width: 100%;
+  min-height: 48px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  border-radius: var(--radius-md);
+  background: rgba(255, 252, 245, 0.86);
+  color: var(--lacquer-ink);
+  border: 1.5px solid rgba(30, 24, 21, 0.24);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.v12-defense-btn:active:not(:disabled) {
+  transform: scale(0.99);
+}
+
+.v12-defense-btn.is-correct {
+  background: var(--lacquer-jade);
+  border-color: var(--lacquer-jade);
+  color: var(--lacquer-ivory);
+}
+
+.v12-defense-btn.is-wrong {
+  background: var(--state-danger);
+  border-color: var(--state-danger);
+  color: var(--lacquer-ivory);
+}
+
+/* Victoria / Derrota */
+.v12-outcome {
+  margin: auto 0;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+}
+
+.v12-outcome-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  color: var(--lacquer-ink);
+}
+
+.v12-outcome-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.v12-stat-pill {
+  padding: 10px 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(30, 24, 21, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.v12-stat-val {
+  font-size: var(--fs-md);
+  font-weight: 800;
+  color: var(--lacquer-vermilion);
+}
+
+.v12-stat-lbl {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted-on-paper);
+}
+
+.v12-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.v12-word-chip {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid rgba(30, 24, 21, 0.22);
+  background: rgba(255, 252, 245, 0.72);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--lacquer-ink);
+}
+
+/* Ajuste compacto para iPhone SE (375x667) */
+@media (max-height: 700px) {
+  .v12-battle {
+    padding: 8px 10px 10px;
+    gap: 7px;
+  }
+
+  .v12-battle-hud {
+    gap: 6px;
+  }
+
+  .v12-enemy-bar {
+    padding: 7px 10px;
+    gap: 5px;
+  }
+
+  .v12-status-box {
+    padding: 6px 9px;
+    gap: 4px;
+  }
+
+  .v12-mission {
+    padding: 8px 11px;
+    gap: 4px;
+  }
+
+  .v12-mission-text {
+    font-size: 16px;
+  }
+
+  .v12-tray {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .v12-tray-slots {
+    min-height: 36px;
+  }
+
+  .v12-hand-grid {
+    gap: 8px;
+  }
+
+  .v12-card {
+    min-height: 98px;
+    padding: 7px 6px 6px;
+    gap: 2px;
+  }
+
+  .v12-card-word {
+    font-size: 18px;
+  }
+
+  .v12-btn-primary,
+  .v12-btn-secondary {
+    min-height: 40px;
+    padding: 7px 12px;
+  }
+
+  .v12-avatar.is-lg {
+    width: 64px;
+    height: 64px;
+  }
+
+  .v12-rival-arena {
+    padding: 12px;
+    gap: 9px;
+  }
+
+  .v12-defense-panel {
+    padding: 11px;
+    gap: 8px;
+  }
+
+  .v12-defense-btn {
+    min-height: 44px;
+    padding: 9px 12px;
+  }
+}

@@ -1,5 +1,5 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v11-1';
+const CACHE_NAME = 'vietcards-dojo-v12-p2';
 
 const CORE_ASSETS = [
   './',

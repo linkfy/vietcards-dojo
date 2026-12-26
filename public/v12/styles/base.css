@@ -1,0 +1,353 @@
+/* VietCards Dojo v12 — Base & Design System Components
+ * Zero !important. Minimum readable font-size: 13px (--fs-xs).
+ */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  background: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+  overflow-x: clip;
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+
+body {
+  background:
+    radial-gradient(circle at 50% 0%, rgba(181, 43, 36, 0.18), transparent 48%),
+    radial-gradient(circle at 85% 95%, rgba(217, 164, 65, 0.11), transparent 44%),
+    linear-gradient(135deg, rgba(217, 164, 65, 0.04) 25%, transparent 25%) 0 0 / 28px 28px,
+    linear-gradient(225deg, rgba(217, 164, 65, 0.04) 25%, transparent 25%) 14px 0 / 28px 28px,
+    var(--surface-bg);
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+.v12-shell {
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  justify-content: center;
+}
+
+.v12-app {
+  width: 100%;
+  max-width: 460px;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+.v12-serif {
+  font-family: var(--font-display);
+}
+
+/* Superficies */
+.v12-panel {
+  background: linear-gradient(180deg, rgba(46, 35, 31, 0.96), rgba(35, 26, 23, 0.98));
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-panel);
+}
+
+.v12-paper {
+  background:
+    radial-gradient(circle at 18% 12%, rgba(255, 252, 244, 0.72), transparent 55%),
+    radial-gradient(circle at 88% 92%, rgba(217, 164, 65, 0.14), transparent 52%),
+    var(--surface-card);
+  color: var(--text-on-paper);
+  border: 1px solid rgba(154, 114, 42, 0.48);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+}
+
+/* Botones */
+.v12-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: linear-gradient(180deg, #C7352D, var(--lacquer-vermilion));
+  color: var(--lacquer-ivory);
+  border: 1px solid rgba(217, 164, 65, 0.75);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  min-height: 44px;
+  padding: 10px 16px;
+  box-shadow: 0 4px 14px rgba(181, 43, 36, 0.36), inset 0 1px 0 rgba(255, 232, 200, 0.32);
+  transition: transform 0.14s ease, filter 0.14s ease;
+}
+
+.v12-btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.v12-btn-primary:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.v12-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  background: rgba(35, 26, 23, 0.94);
+  color: var(--lacquer-ivory);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  min-height: 44px;
+  padding: 9px 14px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.v12-btn-secondary:hover:not(:disabled) {
+  border-color: var(--border-gold);
+  background: rgba(54, 41, 36, 0.96);
+}
+
+.v12-btn-compact {
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: var(--fs-xs);
+}
+
+.v12-audio-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 6px 11px;
+  border-radius: var(--radius-pill);
+  background: rgba(181, 43, 36, 0.14);
+  color: var(--lacquer-vermilion);
+  border: 1px solid rgba(181, 43, 36, 0.4);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.v12-audio-btn.is-dark {
+  background: rgba(217, 164, 65, 0.16);
+  color: var(--lacquer-gold);
+  border-color: rgba(217, 164, 65, 0.48);
+}
+
+.v12-audio-btn.is-playing {
+  animation: v12Pulse 0.45s ease 2;
+  background: var(--lacquer-vermilion);
+  color: var(--lacquer-ivory);
+}
+
+/* Barras de progreso */
+.v12-meter {
+  height: 9px;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 8, 7, 0.78);
+  border: 1px solid rgba(239, 230, 213, 0.16);
+  overflow: hidden;
+}
+
+.v12-meter-fill {
+  height: 100%;
+  border-radius: var(--radius-pill);
+  transition: width 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.v12-meter-fill.is-enemy {
+  background: linear-gradient(90deg, #8F1F19, var(--lacquer-vermilion));
+}
+
+.v12-meter-fill.is-player {
+  background: linear-gradient(90deg, #1E5044, var(--lacquer-jade));
+}
+
+.v12-meter-fill.is-streak {
+  background: linear-gradient(90deg, #A9721F, var(--lacquer-gold));
+}
+
+/* Plantilla única de carta */
+.v12-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: 100%;
+  min-height: 118px;
+  padding: 10px 8px 9px;
+  text-align: center;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(255, 253, 246, 0.88), transparent 60%),
+    var(--lacquer-paper);
+  color: var(--lacquer-ink);
+  border: 2px solid var(--lacquer-gold);
+  outline: 2px solid #2A1E1B;
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card);
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+button.v12-card:active {
+  transform: scale(0.98);
+}
+
+.v12-card.is-selected {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-gold);
+  background:
+    radial-gradient(circle at 50% 0%, rgba(217, 164, 65, 0.28), transparent 65%),
+    var(--lacquer-paper);
+}
+
+.v12-card.is-valid {
+  border-color: var(--lacquer-jade);
+  outline-color: #16382F;
+  box-shadow: 0 0 0 2px rgba(45, 106, 91, 0.35), 0 8px 20px rgba(45, 106, 91, 0.3);
+}
+
+.v12-card.is-error {
+  border-color: var(--state-danger);
+  outline-color: #4B1512;
+  box-shadow: 0 0 0 2px rgba(194, 59, 51, 0.35), 0 8px 20px rgba(194, 59, 51, 0.3);
+}
+
+.v12-card-order {
+  position: absolute;
+  top: -10px;
+  right: 8px;
+  min-width: 24px;
+  padding: 0 7px;
+  line-height: 1.45;
+  border-radius: var(--radius-pill);
+  background: var(--lacquer-obsidian);
+  color: var(--lacquer-gold);
+  border: 1px solid var(--lacquer-gold);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+}
+
+.v12-card-tone {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-muted-on-paper);
+}
+
+.v12-card-word {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--lacquer-ink);
+  word-break: break-word;
+}
+
+.v12-card-curve {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.v12-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  color: var(--lacquer-vermilion);
+}
+
+/* Modal */
+.v12-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-4);
+  background: rgba(12, 8, 7, 0.82);
+}
+
+.v12-modal {
+  width: 100%;
+  max-width: 340px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Toast */
+.v12-toast {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  padding: 10px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--lacquer-obsidian);
+  border: 1px solid var(--lacquer-gold);
+  color: var(--lacquer-ivory);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  box-shadow: var(--shadow-panel);
+  pointer-events: none;
+  animation: v12Pop 0.2s ease-out;
+}
+
+@keyframes v12Pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.07); }
+}
+
+@keyframes v12Pop {
+  0% { opacity: 0; transform: translateY(8px) scale(0.98); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes v12DieRoll {
+  0% { transform: rotate(0deg) scale(0.84); }
+  38% { transform: rotate(22deg) scale(1.1); }
+  74% { transform: rotate(-12deg) scale(1.03); }
+  100% { transform: rotate(0deg) scale(1); }
+}
+
+.v12-pop {
+  animation: v12Pop 0.24s ease-out;
+}
+
+.v12-die-rolling {
+  animation: v12DieRoll 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}

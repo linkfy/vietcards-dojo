@@ -13,9 +13,20 @@
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Fraunces:opsz,wght@9..144,700;9..144,800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@500;600;700;800&family=Fraunces:opsz,wght@9..144,700;9..144,800&family=Noto+Serif:wght@600;700&display=swap" rel="stylesheet" />
   <title>VietCards Dojo — Vietnamita con Cartas</title>
-  <link rel="stylesheet" href="styles.css?v=111" />
+  <script>
+    window.__VC_UI_V12 = new URLSearchParams(window.location.search).get('ui') === 'v12';
+    if (window.__VC_UI_V12) {
+      var tc = document.querySelector('meta[name="theme-color"]');
+      if (tc) tc.setAttribute('content', '#161110');
+      document.write('<link rel="stylesheet" href="v12/styles/tokens.css?v=120" />');
+      document.write('<link rel="stylesheet" href="v12/styles/base.css?v=120" />');
+      document.write('<link rel="stylesheet" href="v12/styles/battle.css?v=120" />');
+    } else {
+      document.write('<link rel="stylesheet" href="styles.css?v=111" />');
+    }
+  </script>
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -96,8 +107,20 @@
     </nav>
   </div>
 
-  <script src="data/curriculum.js?v=111"></script>
-  <script src="sakuga.js?v=111"></script>
-  <script src="app.js?v=111"></script>
+  <script>
+    if (window.__VC_UI_V12) {
+      var appEl = document.getElementById('app');
+      if (appEl) {
+        appEl.className = 'v12-shell';
+        appEl.innerHTML = '<div id="v12-root" class="v12-app"></div>';
+      }
+      document.write('<script src="data/curriculum.js?v=111"><\/script>');
+      document.write('<script type="module" src="v12/main.js?v=120"><\/script>');
+    } else {
+      document.write('<script src="data/curriculum.js?v=111"><\/script>');
+      document.write('<script src="sakuga.js?v=111"><\/script>');
+      document.write('<script src="app.js?v=111"><\/script>');
+    }
+  </script>
 </body>
 </html>

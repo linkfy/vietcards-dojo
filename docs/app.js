@@ -1204,6 +1204,7 @@
     const isElim = !!opts.eliminated;
     const isFoil = unlocked && star >= 2;
     const dealIdx = opts.dealIdx;
+    const fanRot = opts.fanIdx != null ? ((opts.fanIdx % 3) - 1) * 1.45 : 0;
 
     if (noAids) {
       const noAidsCls = [
@@ -1213,7 +1214,7 @@
         isElim ? 'eliminated' : '',
         dealIdx != null ? 'card-deal-in' : '',
       ].filter(Boolean).join(' ');
-      const noAidsStyle = dealIdx != null ? `--deal-i:${dealIdx};` : '';
+      const noAidsStyle = `--fan-rot:${fanRot}deg;${dealIdx != null ? `--deal-i:${dealIdx};` : ''}`;
       return `<button type="button" class="${noAidsCls}" style="${noAidsStyle}" data-card-id="${esc(card.id)}" ${opts.disabled || isElim ? 'disabled' : ''}>
         ${selectedIdx >= 0 ? `<span class="vc-order-badge">${selectedIdx + 1}</span>` : ''}
         <img class="vc-blank-bg" src="assets/images/card_master_blank.webp" alt="" aria-hidden="true" />
@@ -1252,7 +1253,7 @@
 
     const showCopyBar = !inBattle && unlocked;
     const copyPct = mc.maxed ? 100 : Math.min(100, Math.round((copies / mc.copiesNeeded) * 100));
-    const styleVars = `--card-accent:${type.color};--card-bg:${type.bg};${dealIdx != null ? `--deal-i:${dealIdx};` : ''}`;
+    const styleVars = `--card-accent:${type.color};--card-bg:${type.bg};--fan-rot:${fanRot}deg;${dealIdx != null ? `--deal-i:${dealIdx};` : ''}`;
     const mainToneId = card.tones && card.tones[0] ? card.tones[0] : 'ngang';
     const mainTone = DATA.TONES[mainToneId];
     const toneWaveSvg = mainTone
@@ -2210,9 +2211,9 @@
       phase: 'player', // 'player' | 'clash' | 'ko_seq'
       vsIntroOpen: true,
       cinemaOpen: false,
-      energy: 3,
-      maxEnergy: 5,
-      turnEnergyStart: 3,
+      energy: 2,
+      maxEnergy: 4,
+      turnEnergyStart: 2,
       nextBonusEnergy: 0,
       posture: pMax,
       maxPosture: pMax,
@@ -2275,6 +2276,8 @@
       activeSixTone: 'ngang',
       enemyTurnProgress: 0,
       enemyTurnPlannedCount: 0,
+      enemyTurnShown: [],
+      enemyStaggeredTurn: false,
       hand: [],
       dealKey: 0,
       finished: null, // 'win' | 'lose'
@@ -2682,9 +2685,10 @@
     return safe;
   }
 
-  function renderBoosterHandCard(booster, lvl = 1, dealIdx = null) {
+  function renderBoosterHandCard(booster, lvl = 1, dealIdx = null, fanIdx = null) {
     const dealStyle = dealIdx != null ? `--deal-i:${dealIdx};` : '';
-    return `<button type="button" class="v-card tcg-card is-booster-card ${dealIdx != null ? 'card-deal-in' : ''}" style="--bst-color:${esc(booster.color || '#8a4fff')};${dealStyle}" data-booster-id="${esc(booster.id)}">
+    const fanRot = fanIdx != null ? ((fanIdx % 3) - 1) * 1.45 : 0;
+    return `<button type="button" class="v-card tcg-card is-booster-card ${dealIdx != null ? 'card-deal-in' : ''}" style="--bst-color:${esc(booster.color || '#8a4fff')};--fan-rot:${fanRot}deg;${dealStyle}" data-booster-id="${esc(booster.id)}">
       <div class="bst-strip">
         <span class="bst-tag">✨ Nv.${lvl}</span>
         <span class="bst-cost">0⚡</span>
@@ -2781,7 +2785,7 @@
     if (resTone) m *= 1.25;
     if (battle.chiliActive) m *= 1.45;
     if (battle.playerHueIronActive) m *= 1.35;
-    if (battle.breakStunned) m *= 2.0;
+    if (battle.breakStunned) m *= 1.6;
     if (battle.dragonTurns > 0) m *= 1.5;
     if (gym && gym.themeRule) {
       const okTheme = slots.some((id) => cardMatchesSpecialistTheme(CARDS_MAP[id], gym, battle.activeSixTone));
@@ -2804,7 +2808,7 @@
       battle.playerCompassActive = false;
       battle.playerDragonSealActive = false;
       const baseDmg = 34 + state.badges.length * 14 + computeRates().atkBonus * 0.7;
-      const dmg = Math.max(18, Math.round(baseDmg * 1.45 * pRoll.diceMult * (battle.breakStunned ? 2.0 : 1.0)));
+      const dmg = Math.max(18, Math.round(baseDmg * 1.45 * pRoll.diceMult * (battle.breakStunned ? 1.6 : 1.0)));
       battle.busyAction = true;
       pauseAtbBrief(2500);
       playDiceSequence({ title: '🎯 ¡CONTRASTE!', roll: pRoll, sub: '¡DOMINIO TEMÁTICO ×1.45!' }, () => {
@@ -2942,42 +2946,59 @@
   }
 
   function renderNpcPlayBar() {
-    const bar = document.getElementById('npc-play-bar');
-    if (!bar || !battle) return;
+    const rail = document.getElementById('enemy-table-cards');
+    const titleEl = document.getElementById('enemy-slab-title');
+    const cntEl = document.getElementById('enemy-slab-counter');
+    if (!rail || !battle) return;
     const gym = getActiveEncounter();
-    const d = battle.npcDuel || { plan: [], placed: 0, revealed: false, outcome: null, note: '' };
-    const total = Math.max(1, d.plan.length || 1);
-    const placed = Math.min(total, d.placed || 0);
-    const cardsHtml = Array.from({ length: total }).map((_, i) => {
-      if (i >= placed) return '<span class="npc-slot-empty" aria-hidden="true"></span>';
-      const entry = d.plan[i];
-      if (!d.revealed) {
-        return `<span class="npc-mini-card facedown" aria-label="Carta oculta del rival"><img src="assets/images/card_back.webp" alt="" /></span>`;
+    const isEnemyTurn = battle.phase === 'enemy_turn';
+    const shown = Array.isArray(battle.enemyTurnShown) ? battle.enemyTurnShown : [];
+    const estCards = battle.enemyStaggeredTurn
+      ? 1
+      : (battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? 2 : battle.isLeague ? 4 : 3);
+    const planLen = isEnemyTurn ? Math.max(1, battle.enemyTurnPlannedCount || shown.length || estCards) : estCards;
+
+    if (titleEl) {
+      titleEl.textContent = battle.enemyStaggeredTurn
+        ? '💫 MESA TAMBALEANTE'
+        : isEnemyTurn
+          ? '🃏 CARTAS EN JUEGO'
+          : `🃏 MESA DE ${(gym.name || 'RIVAL').toUpperCase()}`;
+    }
+    if (cntEl) {
+      cntEl.textContent = isEnemyTurn ? `${shown.length}/${planLen} · 1s/carta` : (battle.breakStunned ? 'Aturdido (1 carta)' : `${planLen} cartas`);
+      cntEl.className = `slab-counter ${isEnemyTurn ? 'is-live' : ''}`;
+    }
+
+    rail.dataset.count = String(planLen);
+    rail.innerHTML = Array.from({ length: planLen }).map((_, i) => {
+      const entry = isEnemyTurn ? shown[i] : null;
+      if (!entry) {
+        return `<div class="rival-slot-pending"><span>${i + 1}</span></div>`;
+      }
+      if (entry.kind === 'booster') {
+        const b = BOOSTERS_MAP[entry.boosterId];
+        return `<div class="rival-card-25d is-booster slam-in" style="--bst-color:${esc(b?.color || '#7c3aed')}">
+          <div class="rc-top"><span>★ POTENCIADOR</span></div>
+          <div class="rc-bst-ico">${b ? b.icon : '★'}</div>
+          <div class="rc-vi">${b ? esc(b.name) : 'Bono'}</div>
+          <div class="rc-es">${b ? esc(b.enemyDesc || b.shortEff || '') : ''}</div>
+          <div class="rc-stamp is-bst">★ ACTIVO</div>
+        </div>`;
       }
       const c = CARDS_MAP[entry.cardId];
-      const lbl = c ? esc(c.vi) : '?';
-      return `<span class="npc-mini-card flipped ${entry.isGood ? 'is-good' : 'is-bad'}"><span class="npc-mc-txt">${lbl}</span><i class="npc-mc-mark">${entry.isGood ? '✓' : '✕'}</i></span>`;
+      const mainTone = c && c.tones && c.tones[0] ? c.tones[0] : 'ngang';
+      const esTxt = (!battle.noAids && c && c.spoken) ? `<div class="rc-es">${esc(c.spoken)}</div>` : '';
+      return `<div class="rival-card-25d ${entry.isGood ? 'is-good' : 'is-bad'} slam-in">
+        <div class="rc-art-wrap">
+          ${c ? `<img src="assets/images/cards/${esc(c.id)}.webp" alt="" />` : ''}
+          <span class="rc-tone">${renderMiniToneSvg(mainTone)}</span>
+        </div>
+        <div class="rc-vi">${c ? esc(c.vi) : '?'}</div>
+        ${esTxt}
+        <div class="rc-stamp ${entry.isGood ? 'ok' : 'bad'}">${entry.isGood ? '✓ ACERTÓ' : '✕ FALLÓ'}</div>
+      </div>`;
     }).join('');
-    if (battle.phase === 'enemy_turn' && Array.isArray(battle.enemyTurnShown)) {
-      const shown = battle.enemyTurnShown;
-      const planLen = Math.max(1, battle.enemyTurnPlannedCount || shown.length || 1);
-      const liveHtml = Array.from({ length: planLen }).map((_, i) => {
-        const entry = shown[i];
-        if (!entry) return '<span class="npc-slot-empty" aria-hidden="true"></span>';
-        if (entry.kind === 'booster') {
-          const b = BOOSTERS_MAP[entry.boosterId];
-          return `<span class="npc-mini-card faceup-live is-booster"><span class="npc-mc-txt">${b ? b.icon : '★'} ${b ? esc(b.name.split(' ')[0]) : 'Bono'}</span></span>`;
-        }
-        const c = CARDS_MAP[entry.cardId];
-        return `<span class="npc-mini-card faceup-live flipped ${entry.isGood ? 'is-good' : 'is-bad'}"><span class="npc-mc-txt">${c ? esc(c.vi) : '?'}</span><i class="npc-mc-mark">${entry.isGood ? '✓' : '✕'}</i></span>`;
-      }).join('');
-      bar.innerHTML = `<span class="npc-bar-lbl">⚔ ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${liveHtml}</div><span class="npc-bar-badge is-live">${shown.length}/${planLen} · 1s</span>`;
-      return;
-    }
-    const estCards = battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? 2 : battle.isLeague ? 4 : 3;
-    const badgeText = battle.breakStunned ? '💫 Aturdido' : `Turno Rival: ${estCards} cartas`;
-    const badgeCls = battle.breakStunned ? 'is-good' : '';
-    bar.innerHTML = `<span class="npc-bar-lbl">🃏 ${esc((gym.name || 'Rival').split(' ').slice(-1)[0])}</span><div class="npc-card-rail">${Array.from({ length: estCards }).map(() => '<span class="npc-slot-empty" aria-hidden="true"></span>').join('')}</div><span class="npc-bar-badge ${badgeCls}">${esc(badgeText)}</span>`;
   }
 
   function spawnNpcFaceDownFlight() {
@@ -3118,11 +3139,14 @@
     battle.dealKey += 1;
     battle.busyAction = false;
     battle.enemyAtb = 0;
+    battle.enemyTurnShown = [];
+    battle.enemyTurnPlannedCount = 0;
+    battle.enemyStaggeredTurn = false;
 
     const heroStartE = isFirstTurn ? (getHeroBonuses().startBonusEnergy || 0) : 0;
     const bonus = (battle.nextBonusEnergy || 0) + heroStartE + (battle.mode === 'endless' ? (battle.endlessBlessings.extraEnergy || 0) : 0);
     battle.nextBonusEnergy = 0;
-    battle.turnEnergyStart = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), 3 + bonus);
+    battle.turnEnergyStart = Math.min(Math.max(3, battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0)), 2 + bonus);
     battle.energy = battle.turnEnergyStart;
     lastAtbTickStep = -1;
     pauseAtbBrief(isFirstTurn ? 4400 : 2000);
@@ -3146,9 +3170,11 @@
 
   function redrawTacticalHand() {
     if (isBattleLocked()) return;
+    const bRef = battle;
+    const turnRef = battle.turn;
     const free = battle.dragonTurns > 0;
     if (!free && battle.energy < 1) {
-      toast('No te queda Aliento (⚡). Pulsa Fin →');
+      endPlayerAssault();
       return;
     }
     if (!free) battle.energy -= 1;
@@ -3161,10 +3187,19 @@
     haptic(12);
     toast(free ? '🐉 Mano renovada gratis.' : '🔄 Nuevas 6 cartas repartidas (-1⚡).');
     patchBattleUI();
+    if (battle.energy <= 0) {
+      setTimeout(() => {
+        if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.busyAction && !battle.finished) {
+          endPlayerAssault();
+        }
+      }, 460);
+    }
   }
 
   function useGuardStance() {
     if (isBattleLocked()) return;
+    const bRef = battle;
+    const turnRef = battle.turn;
     if (battle.guardActive) { toast('🛡 Tu Guardia de Loto ya está activa.'); return; }
     if (battle.energy < 1) { toast('Necesitas 1 ⚡ para levantar Guardia.'); return; }
     battle.energy -= 1;
@@ -3172,8 +3207,15 @@
     playSfx('shield');
     haptic(18);
     FX.burstArena(false, ['#38e6b4', '#fffde6'], 14);
-    toast('🛡 Guardia activa: -60 % daño y +1.0 s para Parry.');
+    toast('🛡 Guardia activa: -60 % daño frente al turno rival.');
     patchBattleUI();
+    if (battle.energy <= 0) {
+      setTimeout(() => {
+        if (battle === bRef && battle.turn === turnRef && battle.phase === 'player' && !battle.busyAction && !battle.finished) {
+          endPlayerAssault();
+        }
+      }, 460);
+    }
   }
 
   function unleashDragonOverdrive() {
@@ -3252,9 +3294,9 @@
     battle.breaksInBattle += 1;
     state.stats.postureBreaks = (state.stats.postureBreaks || 0) + 1;
     if (battle.phase === 'clash') {
-      battle.nextBonusEnergy = (battle.nextBonusEnergy || 0) + 2;
+      battle.nextBonusEnergy = (battle.nextBonusEnergy || 0) + 1;
     } else {
-      battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 2);
+      battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
     }
     playBreakGlass();
     haptic([35, 25, 60]);
@@ -3264,20 +3306,20 @@
     if (cutinBusy) {
       setTimeout(() => {
         if (battle === bRef && !battle.finished) {
-          showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+          showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×1.6 DAÑO · +1⚡', gym.portrait);
         }
       }, 700);
     } else {
-      showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×2 DAÑO · +2⚡', gym.portrait);
+      showSlashCutin('break', 'PHÁ KHIÊN!', '¡POSTURA ROTA! ×1.6 DAÑO · +1⚡', gym.portrait);
     }
     showBossSpeech([{ vi: 'Không thể', es: '¡no puede' }, { vi: 'nào…!', es: 'ser!' }], { stepMs: 220, holdMs: 1700 });
     if (hasEnemyPotential('dragon_ward')) {
       const wardBonus = Math.max(20, Math.round((gym.rewardDong || 120) * 0.20));
       state.dong += wardBonus;
       updateHud();
-      toast(`💥 ¡QUIEBRE! Escama rota +${wardBonus} ₫ · ×2 daño · +2⚡`);
+      toast(`💥 ¡QUIEBRE! Escama rota +${wardBonus} ₫ · ×1.6 daño · +1⚡`);
     } else {
-      toast('💥 ¡QUIEBRE! Rival aturdido 1 turno · ×2 daño · +2⚡');
+      toast('💥 ¡QUIEBRE! Rival tambaleándose (1 carta débil) · ×1.6 daño · +1⚡');
     }
     persist();
   }
@@ -3417,7 +3459,7 @@
     const favMult = favType && playedIds.some((id) => CARDS_MAP[id] && CARDS_MAP[id].type === favType) ? 1.15 : 1.0;
     const dragonMult = battle.dragonTurns > 0 ? 1.5 : 1.0;
     const chiliMult = battle.chiliActive ? 2.0 : 1.0;
-    const breakMult = battle.breakStunned ? 2.0 : 1.0;
+    const breakMult = battle.breakStunned ? 1.6 : 1.0;
     const amuletMult = 1 + (state.relics.dragonAmulet || 0) * 0.2;
     const endFusMult = battle.mode === 'endless' ? (battle.endlessBlessings.fusionMult || 1) : 1;
     const resonanceTone = computeToneSynergy(playedIds);
@@ -3824,26 +3866,18 @@
       return;
     }
 
-    // If boss posture is broken -> boss loses turn recovering!
-    if (battle.breakStunned) {
-      battle.breakStunned = false;
-      battle.mistCleared = false;
-      battle.posture = battle.maxPosture;
-      toast('💫 El profesor se recupera del Quiebre. ¡Ataca de nuevo!');
-      showBossSpeech([{ vi: 'Tôi ổn', es: 'estoy bien' }, { vi: 'rồi…!', es: 'ya…!' }], { stepMs: 220, holdMs: 1300 });
-      startNewPlayerAssault();
-      return;
-    }
-
-    runEnemyFaceUpTurn();
+    // Even on Posture Break, ALWAYS pan camera to the Rival board so player sees them staggered!
+    runEnemyFaceUpTurn({ staggered: !!battle.breakStunned });
   }
 
-  function runEnemyFaceUpTurn() {
+  function runEnemyFaceUpTurn(opts = {}) {
     if (!battle || battle.finished) return;
     const gym = getActiveEncounter();
     const bRef = battle;
+    const staggered = !!opts.staggered;
     battle.phase = 'enemy_turn';
     battle.busyAction = true;
+    battle.enemyStaggeredTurn = staggered;
     battle.slots = [];
     battle.enemyShieldTurns = Math.max(0, (battle.enemyShieldTurns || 0) - 1);
     battle.enemyLoadedTurn = false;
@@ -3852,16 +3886,18 @@
     battle.enemyDiceBoost = 0;
     battle.enemyChiliNext = false;
 
-    const baseN = battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? (Math.random() < 0.5 ? 2 : 3) : battle.isLeague ? 4 : (battle.mode === 'endless' && battle.wave >= 7 ? 4 : 3);
+    const baseN = staggered
+      ? 1
+      : (battle.mode === 'subboss' ? 2 : battle.mode === 'specialist' ? (Math.random() < 0.5 ? 2 : 3) : battle.isLeague ? 4 : (battle.mode === 'endless' && battle.wave >= 7 ? 4 : 3));
     const pool = (gym.allowedCards || []).filter((id) => CARDS_MAP[id]);
-    const mistakeRate = getNpcMistakeRate(gym);
+    const mistakeRate = staggered ? Math.min(0.65, getNpcMistakeRate(gym) + 0.25) : getNpcMistakeRate(gym);
     const plan = [];
     for (let i = 0; i < baseN; i++) {
       const cid = pool.length ? pool[Math.floor(Math.random() * pool.length)] : DATA.CARDS[0].id;
       plan.push({ kind: 'word', cardId: cid, isGood: Math.random() >= mistakeRate });
     }
     const bPool = (DATA.ENEMY_BOOSTER_POOLS && DATA.ENEMY_BOOSTER_POOLS[battle.regionId]) || [];
-    const bChance = battle.mode === 'subboss' ? 0.15 : battle.mode === 'specialist' ? 0.25 : battle.isLeague ? 0.40 : battle.mode === 'endless' ? Math.min(0.48, 0.20 + battle.wave * 0.025) : 0.32;
+    const bChance = staggered ? 0 : (battle.mode === 'subboss' ? 0.15 : battle.mode === 'specialist' ? 0.25 : battle.isLeague ? 0.40 : battle.mode === 'endless' ? Math.min(0.48, 0.20 + battle.wave * 0.025) : 0.32);
     let enemyBoosterId = null;
     if (bPool.length && Math.random() < bChance) {
       enemyBoosterId = bPool[Math.floor(Math.random() * bPool.length)];
@@ -3875,23 +3911,36 @@
     battle.enemyTurnShown = [];
     battle.enemyTurnPlannedCount = plan.length;
     battle.enemyTurnProgress = 0;
+    if (Array.isArray(battle.enemyTurnTimers)) {
+      battle.enemyTurnTimers.forEach((id) => clearTimeout(id));
+    }
     battle.enemyTurnTimers = [];
+    if (staggered) {
+      showBossSpeech([{ vi: 'Chóng mặt…', es: 'mareado…' }], { stepMs: 220, holdMs: 1450 });
+    }
     patchBattleUI();
 
+    const finishStaggerRecovery = () => {
+      if (!staggered || !battle) return;
+      battle.breakStunned = false;
+      battle.mistCleared = false;
+      battle.posture = battle.maxPosture;
+      battle.enemyStaggeredTurn = false;
+    };
+
+    const camDelay = 480;
     plan.forEach((entry, idx) => {
       const tid = setTimeout(() => {
         if (battle !== bRef || battle.finished || battle.phase !== 'enemy_turn') return;
         battle.enemyTurnShown.push(entry);
         battle.enemyTurnProgress = Math.round(((idx + 1) / plan.length) * 100);
         playSfx(entry.kind === 'booster' ? 'fusionReady' : 'cardFlip');
-        if (entry.kind === 'word' && CARDS_MAP[entry.cardId]) {
-          spawnNpcRevealBurst([{ cardId: entry.cardId, isGood: entry.isGood }], entry.isGood ? 'npc-hit' : 'npc-miss', entry.isGood ? 'Carta Rival ✓' : 'Fallo Rival ✕', CARDS_MAP[entry.cardId].vi);
-        } else if (entry.kind === 'booster' && BOOSTERS_MAP[entry.boosterId]) {
+        if (entry.kind === 'booster' && BOOSTERS_MAP[entry.boosterId]) {
           const b = BOOSTERS_MAP[entry.boosterId];
           toast(`★ ${gym.name} usa ${b.icon} ${b.name}: ${b.enemyDesc}`);
         }
         patchBattleUI();
-      }, idx * 1000);
+      }, camDelay + idx * 1000);
       battle.enemyTurnTimers.push(tid);
     });
 
@@ -3919,15 +3968,20 @@
       const goodCount = words.filter((w) => w.isGood).length;
       const badCount = words.filter((w) => !w.isGood).length;
       if (goodCount === 0) {
-        battle.posture = Math.max(0, battle.posture - 1);
+        if (!staggered) battle.posture = Math.max(0, battle.posture - 1);
         battle.nextBonusEnergy = (battle.nextBonusEnergy || 0) + 1;
         playSfx('error');
-        triggerFx('¡FALLO!', 'eff', 'parry', '😅 ¡TURNO FALLIDO! +1⚡', 'fusion', null);
-        toast(`😅 ${gym.name} falló todas sus cartas. +1⚡ en tu próximo turno.`);
-        battle.busyAction = false;
+        triggerFx('¡FALLO!', 'eff', 'parry', staggered ? '💫 ¡MAREADO! +1⚡' : '😅 ¡TURNO FALLIDO! +1⚡', 'fusion', null);
+        toast(staggered ? `💫 ${gym.name} falló su carta mareado. Recupera postura · +1⚡.` : `😅 ${gym.name} falló todas sus cartas. +1⚡ en tu próximo turno.`);
         battle.playerVeilActive = false;
-        if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) triggerPostureBreak(gym);
-        startNewPlayerAssault();
+        finishStaggerRecovery();
+        const waitFail = setTimeout(() => {
+          if (battle !== bRef || battle.finished) return;
+          battle.busyAction = false;
+          if (!staggered && battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) triggerPostureBreak(gym);
+          startNewPlayerAssault();
+        }, 780);
+        battle.enemyTurnTimers.push(waitFail);
         return;
       }
 
@@ -3935,6 +3989,7 @@
       const waveScale = battle.mode === 'endless' ? 1 + (battle.wave - 1) * 0.08 : 1;
       const phaseMult = battle.phase2Active ? 1.15 : 1.0;
       const missPenalty = Math.max(0.45, 1 - badCount * 0.18);
+      const staggerMult = staggered ? 0.50 : 1.0;
       const eRoll = rollDicePool(battle.enemyDice, {
         loadedDice: hasEnemyPotential('loaded_dice') || battle.enemyLoadedTurn,
         imperialAura: hasEnemyPotential('imperial_aura'),
@@ -3948,9 +4003,10 @@
       const echoMult = battle.enemyToneEchoArmed ? 1.2 : 1.0;
       battle.enemyToneEchoArmed = false;
       const chiliE = battle.enemyChiliNext ? 1.35 : 1.0;
-      const rawBase = gym.enemyAtk * 0.88 * diff.enemyAtkMult * phaseMult * waveScale * missPenalty * chiliE * (1 + battle.enemyDiceBoost) * echoMult * eRoll.diceMult * (1 - pDef.defMit);
-      let dmg = Math.max(5, Math.round(rawBase));
+      const rawBase = gym.enemyAtk * 0.88 * diff.enemyAtkMult * phaseMult * waveScale * missPenalty * staggerMult * chiliE * (1 + battle.enemyDiceBoost) * echoMult * eRoll.diceMult * (1 - pDef.defMit);
+      let dmg = Math.max(4, Math.round(rawBase));
       let guardNotes = [];
+      if (staggered) guardNotes.push('💫 ×0.5');
       if (battle.playerVeilActive) { dmg = Math.max(3, Math.round(dmg * 0.55)); guardNotes.push('🏮 Velo'); battle.playerVeilActive = false; }
       if (battle.playerYinYangGuard) { dmg = Math.max(3, Math.round(dmg * 0.70)); guardNotes.push('☯'); battle.playerYinYangGuard = false; }
       if (battle.guardActive) {
@@ -3970,20 +4026,27 @@
         animateSpriteHit('player-sprite', true);
         FX.burstArena(false, ['#ff5c5c', '#ffd24c'], 16);
         triggerFx(`-${dmg}`, 'enemy', 'slash', `${goodCount}✓ ${badCount ? badCount + '✕' : ''}${guardNotes.join('')}`, 'enemy', null);
-        battle.busyAction = false;
+        finishStaggerRecovery();
+        patchBattleUI();
         if (battle.playerHp <= 0) {
+          battle.busyAction = false;
           handleDefeat(gym);
           patchBattleUI();
           return;
         }
-        if ((triggerTrapClash || (battle.bossCharge >= 3 && gym.trapRate > 0)) && !battle.noAids) {
-          battle.bossCharge = 0;
-          startEnemyClash();
-          return;
-        }
-        startNewPlayerAssault();
+        const postHitTid = setTimeout(() => {
+          if (battle !== bRef || battle.finished) return;
+          battle.busyAction = false;
+          if (!staggered && (triggerTrapClash || (battle.bossCharge >= 3 && gym.trapRate > 0)) && !battle.noAids) {
+            battle.bossCharge = 0;
+            startEnemyClash();
+            return;
+          }
+          startNewPlayerAssault();
+        }, 520);
+        battle.enemyTurnTimers.push(postHitTid);
       });
-    }, plan.length * 1000 + 350);
+    }, camDelay + plan.length * 1000 + 620);
     battle.enemyTurnTimers.push(resolveTid);
   }
 
@@ -4581,6 +4644,7 @@
 
       if (battle.phase === 'ko_seq') return true;
       battle.phase = 'ko_seq';
+      patchBattleUI();
       stopBattleTicker();
       state.stats.koFinishers = (state.stats.koFinishers || 0) + 1;
       playKoSwell();
@@ -5371,97 +5435,156 @@
 
   function mountBattleShell(main) {
     const gym = getActiveEncounter();
+    const hero = getEquippedHero();
     main.innerHTML = `<div class="view-pad battle-pad">
-      <div class="battle-pinned">
-        <div class="battle-topbar">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-leave-battle">← Mapa</button>
-          <span class="chip chip-jade" id="battle-city-chip">${battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : esc(gym.city)}</span>
-          <div style="display:flex;align-items:center;gap:3px">
+      <header class="battle-hud-top">
+        <div class="battle-hud-nav">
+          <button type="button" class="btn-retreat" id="btn-leave-battle" aria-label="Retirarse del combate">🏳 Retirada</button>
+          <div class="battle-turn-pill is-player" id="battle-turn-pill">🟦 TU TURNO · T${battle.turn}</div>
+          <div class="battle-hud-tools">
+            <span class="chip chip-jade" id="battle-city-chip">${battle.mode === 'endless' ? `🌊 O.${battle.wave}` : esc(gym.city)}</span>
             <button type="button" class="battle-flow-pill ${state.fastFlow ? 'fast' : ''}" id="btn-flow-toggle" title="Ritmo rápido / Modo estudio">${state.fastFlow ? '⚡' : '📖'}</button>
-            <button type="button" class="btn btn-soft btn-sm" id="btn-battle-sfx" style="padding:3px 6px" title="Sonidos del juego">${state.sfxMuted ? '🔇' : '🔊'}</button>
-            <span class="chip" id="battle-streak-chip">Racha 0</span>
+            <button type="button" class="hud-tool-btn" id="btn-battle-sfx" title="Sonidos del juego">${state.sfxMuted ? '🔇' : '🔊'}</button>
           </div>
         </div>
 
-        <div class="arena-box arena-theme-${gym.theme || 'hanoi'}" id="arena-box">
-          <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
-          <div class="arena-shade"></div>
-          <canvas id="arena-fx-canvas" aria-hidden="true"></canvas>
-
-          <div class="fighter-hud enemy-hud">
-            <div class="fh-row">
-              <span class="fh-name" id="enemy-name">${esc(gym.name)}</span>
-              <span class="fh-hp-txt" id="enemy-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
-            </div>
-            <div class="hp-track">
-              <div class="hp-trail" id="enemy-hp-trail" style="width:100%"></div>
-              <div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div>
-            </div>
-            <div class="posture-row" id="enemy-posture-row" title="Postura: al vaciarla el rival queda aturdido (×2 daño)"></div>
-            <div class="atb-wrap" title="Presión rival antes de su embestida">
-              <span class="atb-lbl" id="enemy-atb-lbl">ATB</span>
-              <div class="atb-track">
-                <div class="atb-fill" id="enemy-atb-fill" style="width:0%"></div>
+        <div class="battle-hud-fighters">
+          <div class="bh-fighter bh-enemy">
+            <img class="bh-avatar-img" src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
+            <div class="bh-meta">
+              <div class="bh-row">
+                <span class="bh-name" id="enemy-name">${esc(gym.name)}</span>
+                <span class="bh-hp-txt" id="enemy-hp-txt">${battle.enemyHp}/${battle.enemyMaxHp}</span>
+              </div>
+              <div class="hp-track">
+                <div class="hp-trail" id="enemy-hp-trail" style="width:100%"></div>
+                <div class="hp-fill" id="enemy-hp-fill" style="width:100%"></div>
+              </div>
+              <div class="bh-sub">
+                <div class="posture-row" id="enemy-posture-row" title="Postura: al vaciarla el rival se tambalea (×1.6 daño)"></div>
+                <div class="fh-status" id="enemy-status"></div>
               </div>
             </div>
-            <div class="fh-status" id="enemy-status"></div>
           </div>
 
-          <div class="enemy-sprite-wrap" id="enemy-sprite">
-            <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
-            <div class="shield-hex-overlay hidden" id="enemy-shield-hex"></div>
-            <span class="boss-sweat hidden" id="enemy-sweat">💧</span>
-          </div>
-
-          <div class="player-sprite-wrap" id="player-sprite">
-            <img src="${esc(getEquippedHero().portrait)}" alt="${esc(getEquippedHero().name)}" />
-          </div>
-
-          <div class="fighter-hud player-hud">
-            <div class="fh-row">
-              <span class="fh-name">Tú</span>
-              <span class="fh-hp-txt" id="player-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
-            </div>
-            <div class="hp-track">
-              <div class="hp-trail" id="player-hp-trail" style="width:100%"></div>
-              <div class="hp-fill" id="player-hp-fill" style="width:100%"></div>
-            </div>
-            <div class="atb-wrap" id="player-od-wrap" title="Aliento del Dragón: Ultimate + 2T aura">
-              <span class="atb-lbl" id="player-od-lbl">🐉</span>
-              <div class="od-track" id="player-od-track">
-                <div class="od-fill" id="player-od-fill" style="width:0%"></div>
+          <div class="bh-fighter bh-player">
+            <div class="bh-meta">
+              <div class="bh-row">
+                <span class="bh-hp-txt" id="player-hp-txt">${battle.playerHp}/${battle.playerMaxHp}</span>
+                <span class="bh-name">Tú</span>
+              </div>
+              <div class="hp-track">
+                <div class="hp-trail" id="player-hp-trail" style="width:100%"></div>
+                <div class="hp-fill" id="player-hp-fill" style="width:100%"></div>
+              </div>
+              <div class="bh-sub">
+                <div class="atb-wrap" id="player-od-wrap" title="Aliento del Dragón: Ultimate + 2T aura">
+                  <span class="atb-lbl" id="player-od-lbl">🐉</span>
+                  <div class="od-track" id="player-od-track">
+                    <div class="od-fill" id="player-od-fill" style="width:0%"></div>
+                  </div>
+                </div>
+                <div class="fh-status" id="player-status"></div>
               </div>
             </div>
-            <div class="fh-status" id="player-status"></div>
+            <div class="bh-avatar player-sprite-wrap" id="player-sprite">
+              <img src="${esc(hero.portrait)}" alt="${esc(hero.name)}" />
+            </div>
           </div>
+        </div>
+      </header>
 
-          <div id="battle-fx-overlay"></div>
-          <div class="npc-throw-stage" id="npc-throw-stage" aria-hidden="true"></div>
-          <div class="dice-stage-overlay hidden" id="dice-stage-overlay" aria-live="polite"></div>
-          <div id="battle-combo-ribbon"></div>
+      <div class="arena-box arena-25d-viewport cam-player arena-theme-${gym.theme || 'hanoi'}" id="arena-box">
+        <img class="arena-bg" src="${esc(gym.arena)}" alt="Escenario de batalla en ${esc(gym.city)}" />
+        <div class="arena-shade-25d"></div>
+        <canvas id="arena-fx-canvas" aria-hidden="true"></canvas>
+
+        <div class="camera-rig" id="battle-camera-rig">
+          <!-- CAM 2: Tablero 2.5D del Rival -->
+          <section class="board-25d enemy-board-25d" aria-label="Tablero del rival">
+            <div class="enemy-stage-hero">
+              <div class="enemy-standee-col">
+                <div class="enemy-sprite-wrap standee-25d" id="enemy-sprite">
+                  <img src="${esc(gym.portrait)}" alt="${esc(gym.name)}" />
+                  <div class="shield-hex-overlay hidden" id="enemy-shield-hex"></div>
+                  <span class="boss-sweat hidden" id="enemy-sweat">💧</span>
+                </div>
+                <div class="standee-shadow" aria-hidden="true"></div>
+              </div>
+              <div class="enemy-stage-meta">
+                <div class="enemy-turn-banner" id="enemy-turn-banner">⚔ ${esc(gym.name)}</div>
+                <div class="enemy-loadout-pedestal" id="enemy-loadout-pedestal"></div>
+                <div id="boss-speech-slot" class="boss-speech-slot"></div>
+              </div>
+            </div>
+
+            <div class="table-stage-3d enemy-stage-3d">
+              <div class="table-slab-3d enemy-slab-3d">
+                <div class="slab-header">
+                  <span class="slab-title" id="enemy-slab-title">🃏 MESA DEL RIVAL</span>
+                  <span class="slab-counter" id="enemy-slab-counter">0/0</span>
+                </div>
+                <div class="atb-track rival-progress-track" aria-hidden="true">
+                  <div class="atb-fill" id="enemy-atb-fill" style="width:0%"></div>
+                </div>
+                <div class="enemy-table-cards" id="enemy-table-cards"></div>
+                <div class="enemy-clash-slot hidden" id="enemy-clash-slot"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- CAM 1: Tu Tablero 2.5D -->
+          <section class="board-25d player-board-25d" id="player-board-25d" aria-label="Tu tablero de combate">
+            <div id="battle-prompt-slot" class="player-prompt-slot"></div>
+            <div id="battle-tray-slot" class="player-tray-slot"></div>
+            <div class="battle-hand-scroll" id="battle-hand-slot"></div>
+          </section>
         </div>
 
-        <div class="battle-duel-dock">
-          <div id="npc-play-bar" class="npc-play-bar" aria-live="polite"></div>
-          <div id="boss-speech-slot" class="boss-speech-slot"></div>
-        </div>
-        <div id="battle-prompt-slot"></div>
-        <div id="battle-tray-slot"></div>
+        <div id="battle-fx-overlay"></div>
+        <div class="npc-throw-stage" id="npc-throw-stage" aria-hidden="true"></div>
+        <div class="dice-stage-overlay hidden" id="dice-stage-overlay" aria-live="polite"></div>
+        <div id="battle-combo-ribbon"></div>
       </div>
-
-      <div class="battle-hand-scroll" id="battle-hand-slot"></div>
     </div>`;
 
     battleMounted = true;
     FX.attachArena(document.getElementById('arena-fx-canvas'), gym.theme || 'hanoi');
 
     document.getElementById('btn-leave-battle').onclick = () => {
-      stopBattleTicker();
-      FX.detachArena();
-      hideCutin();
-      battleMounted = false;
-      battle = null;
-      render();
+      if (!battle || battle.finished) {
+        stopBattleTicker();
+        FX.detachArena();
+        hideCutin();
+        battleMounted = false;
+        battle = null;
+        render();
+        return;
+      }
+      const enc = getActiveEncounter();
+      openModal(`
+        <div class="retreat-modal">
+          <h3 class="modal-title">🏳 ¿Retirarse del combate?</h3>
+          <p class="modal-sub">Saldrás de este duelo contra <strong>${esc(enc.name)}</strong> y volverás al mapa.</p>
+          <div class="retreat-actions">
+            <button type="button" class="btn btn-soft btn-3d" id="btn-retreat-cancel">Seguir luchando</button>
+            <button type="button" class="btn btn-crimson btn-3d" id="btn-retreat-confirm">🏳 Sí, retirarme</button>
+          </div>
+        </div>
+      `);
+      document.getElementById('btn-retreat-cancel').onclick = closeModal;
+      document.getElementById('btn-retreat-confirm').onclick = () => {
+        closeModal();
+        if (battle && Array.isArray(battle.enemyTurnTimers)) {
+          battle.enemyTurnTimers.forEach((id) => clearTimeout(id));
+        }
+        stopBattleTicker();
+        FX.detachArena();
+        hideCutin();
+        battleMounted = false;
+        battle = null;
+        render();
+      };
     };
     document.getElementById('btn-flow-toggle').onclick = () => {
       state.fastFlow = !state.fastFlow;
@@ -5508,13 +5631,74 @@
       streakChip.className = `chip ${isClash ? 'chip-danger' : battle.breakStunned || battle.streak >= 2 ? 'chip-gold' : ''}`;
     }
 
-    // Arena box classes
+    // Turn pill & 2.5D camera pan control
+    const showEnemyCam = !battle.finished && (battle.phase === 'enemy_turn' || battle.phase === 'clash' || battle.phase === 'ko_seq');
+    const turnPill = document.getElementById('battle-turn-pill');
+    if (turnPill) {
+      if (battle.finished === 'win') {
+        turnPill.textContent = '🏆 ¡VICTORIA!';
+        turnPill.className = 'battle-turn-pill is-win';
+      } else if (battle.finished === 'lose') {
+        turnPill.textContent = '💀 DERROTA';
+        turnPill.className = 'battle-turn-pill is-enemy';
+      } else if (isClash) {
+        turnPill.textContent = '⚡ ¡CHOQUE TONAL!';
+        turnPill.className = 'battle-turn-pill is-clash';
+      } else if (battle.phase === 'ko_seq') {
+        turnPill.textContent = '💥 ¡GOLPE FINAL!';
+        turnPill.className = 'battle-turn-pill is-win';
+      } else if (battle.phase === 'enemy_turn') {
+        turnPill.textContent = battle.enemyStaggeredTurn ? '💫 RIVAL ATURDIDO' : '🟥 TURNO RIVAL';
+        turnPill.className = 'battle-turn-pill is-enemy';
+      } else {
+        turnPill.textContent = `🟦 TU TURNO · T${battle.turn}`;
+        turnPill.className = 'battle-turn-pill is-player';
+      }
+    }
+
+    // Arena box classes + camera state
     const arena = document.getElementById('arena-box');
     if (arena) {
+      arena.classList.toggle('cam-enemy', showEnemyCam);
+      arena.classList.toggle('cam-player', !showEnemyCam);
       arena.classList.toggle('arena-dragon', isDragon);
       arena.classList.toggle('arena-frozen', isFrozen);
       arena.classList.toggle('arena-clash', isClash);
       arena.classList.toggle('arena-break', !!battle.breakStunned);
+    }
+
+    const eBanner = document.getElementById('enemy-turn-banner');
+    if (eBanner) {
+      eBanner.textContent = isClash
+        ? '⚡ ¡DEFIENDE EL CHOQUE!'
+        : battle.enemyStaggeredTurn
+          ? '💫 ¡ATURDIDO! (1 CARTA DÉBIL)'
+          : battle.phase === 'enemy_turn'
+            ? `⚔ TURNO DE ${gym.name.toUpperCase()}`
+            : `⚔ ${gym.name}`;
+      eBanner.className = `enemy-turn-banner ${isClash ? 'is-clash' : battle.enemyStaggeredTurn ? 'is-staggered' : battle.phase === 'enemy_turn' ? 'is-live' : ''}`;
+    }
+
+    const ePedestal = document.getElementById('enemy-loadout-pedestal');
+    if (ePedestal) {
+      const diceSummary = `<span class="ped-chip ped-dice">🎲 ${esc(formatDiceSummary(battle.enemyDice))}</span>`;
+      const potHtml = (battle.enemyPotentials || []).slice(0, 3).map((pid) => {
+        const pot = ENEMY_POTENTIALS_MAP[pid];
+        return pot ? `<span class="ped-chip" title="${esc(pot.desc)}">${pot.icon} ${esc(pot.name)}</span>` : '';
+      }).join('');
+      ePedestal.innerHTML = diceSummary + potHtml;
+    }
+
+    const pBoard = document.getElementById('player-board-25d');
+    if (pBoard) {
+      pBoard.classList.toggle('is-result-view', !!battle.finished || !!battle.choosingBlessing);
+    }
+
+    const enemyTableEl = document.getElementById('enemy-table-cards');
+    const enemyClashEl = document.getElementById('enemy-clash-slot');
+    if (enemyTableEl && enemyClashEl) {
+      enemyTableEl.classList.toggle('hidden', isClash);
+      enemyClashEl.classList.toggle('hidden', !isClash);
     }
 
     // Sprites & dynamic auras
@@ -5817,50 +6001,53 @@
       return;
     }
 
-    // ---- PHASE 2: REAL-TIME BEAM CLASH ----
+    // ---- PHASE 2: CLASH ON RIVAL 2.5D TABLE ----
     if (isClash && battle.clash) {
       const cl = battle.clash;
+      const clashTarget = enemyClashEl || handSlot;
+      if (enemyClashEl) {
+        promptSlot.innerHTML = '';
+        traySlot.innerHTML = '';
+        handSlot.innerHTML = '';
+      }
 
       if (battle.clashFeedback) {
         const cf = battle.clashFeedback;
-        promptSlot.innerHTML = `<div class="prompt-card clash-alert">
+        clashTarget.innerHTML = `<div class="prompt-card clash-alert">
           <div class="prompt-header">
             <span class="prompt-type-lbl">💥 ${cf.timedOut ? '¡Muy lento!' : 'Contraste Tonal'} · -${cf.dmgTaken} HP</span>
             <span class="chip">T${battle.turn}</span>
           </div>
           <p class="prompt-target">Era: <strong>${esc(cf.correctLabel)}</strong> ${cf.correctEs ? `(${esc(cf.correctEs)})` : ''}</p>
-        </div>`;
-        traySlot.innerHTML = '';
-        handSlot.innerHTML = `<div class="clash-compare-card">
+        </div>
+        <div class="clash-compare-card">
           <div class="trap-compare-row">
             ${cf.options.map((op, i) => `<button type="button" class="trap-compare-btn ${i === cf.answerIdx ? 'correct' : ''}" data-cmp-audio="${esc(op.audio)}" data-cmp-txt="${esc(op.label)}">
               ${renderMiniToneSvg(op.tone)}
               <span>🔊 ${esc(op.label)}</span>
             </button>`).join('')}
           </div>
-          <button type="button" class="btn btn-arcade btn-block" id="btn-clash-continue">¡Contraatacar! →</button>
+          <button type="button" class="btn btn-arcade btn-3d btn-block" id="btn-clash-continue">¡Contraatacar! →</button>
         </div>`;
-        handSlot.querySelectorAll('[data-cmp-audio]').forEach((b) => {
+        clashTarget.querySelectorAll('[data-cmp-audio]').forEach((b) => {
           b.onclick = () => playNeuralAudio(b.dataset.cmpAudio, 0.88, b, b.dataset.cmpTxt);
         });
         document.getElementById('btn-clash-continue').onclick = () => startNewPlayerAssault();
         return;
       }
 
-      promptSlot.innerHTML = `<div class="prompt-card clash-alert">
+      clashTarget.innerHTML = `<div class="prompt-card clash-alert">
         <div class="prompt-header">
           <span class="prompt-type-lbl">⚔ CHOQUE ${cl.totalSteps > 1 ? `(${cl.step}/${cl.totalSteps}) · ` : ''}${cl.kind === 'trap' ? 'TONOS' : cl.textOnly ? '🇪🇸→🇻🇳 INVERSO' : 'OÍDO'}</span>
           <div class="prompt-inline-audio">
-            ${cl.audio ? `<button type="button" class="audio-btn" id="btn-clash-replay" ${cl.replayUsed ? 'disabled' : ''}>${cl.replayUsed ? '↺ Usado' : '▶ +1.2s'}</button>` : ''}
+            ${cl.audio ? `<button type="button" class="audio-btn" id="btn-clash-replay" ${cl.replayUsed ? 'disabled' : ''}>${cl.replayUsed ? '↺ Usado' : '▶ Repetir'}</button>` : ''}
           </div>
         </div>
-        <div class="clash-meter"><div class="clash-meter-fill" id="clash-meter-fill" style="width:100%"></div></div>
         <p class="prompt-target">${esc(cl.prompt)}</p>
-      </div>`;
-      traySlot.innerHTML = '';
-      handSlot.innerHTML = `<div class="clash-grid">
+      </div>
+      <div class="clash-grid">
         ${cl.options.map((opt, i) => `
-          <button type="button" class="clash-pad" data-clash-idx="${i}">
+          <button type="button" class="clash-pad btn-3d" data-clash-idx="${i}">
             ${renderMiniToneSvg(opt.tone)}
             <span class="clash-pad-vi">${esc(opt.label)}</span>
             <span class="clash-pad-sub">${esc(opt.sub || '')}</span>
@@ -5880,7 +6067,7 @@
           rb.textContent = '↺ Usado';
         };
       }
-      handSlot.querySelectorAll('[data-clash-idx]').forEach((btn) => {
+      clashTarget.querySelectorAll('[data-clash-idx]').forEach((btn) => {
         btn.onclick = () => resolveClashChoice(Number(btn.dataset.clashIdx));
       });
       return;
@@ -5890,10 +6077,9 @@
     const m = battle.mission;
     if (m && m.kind === 'contrast' && m.trap) {
       const specLbl = gym.themeRule ? `${gym.themeRule.label}` : 'CONTRASTE TEMÁTICO';
-      promptSlot.innerHTML = `<div class="specialty-banner"><strong>🎯 PRUEBA DE ${esc(specLbl.toUpperCase())}</strong> · Acierta ×1.45 y -2 Postura</div>
-      <div class="prompt-card contrast-prompt">
+      promptSlot.innerHTML = `<div class="prompt-card contrast-prompt">
         <div class="prompt-header">
-          <span class="prompt-type-lbl">🎧 PAR MÍNIMO · 1⚡</span>
+          <span class="prompt-type-lbl"><span class="prompt-spec-pill">🎯 ${esc(specLbl.toUpperCase())}</span> · PAR MÍNIMO · 1⚡</span>
           <div class="prompt-inline-audio">
             <button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button>
             <button type="button" class="audio-btn slow" id="btn-prompt-slow">🐢</button>
@@ -5942,13 +6128,13 @@
       promptFallback = m.card.vi;
     }
 
-    const specExtraTone = (gym.themeRule && gym.themeRule.kind === 'six_tones') ? ` · TONO: ${(DATA.TONES[battle.activeSixTone]?.name || '').toUpperCase()}` : '';
-    const specBannerHtml = gym.specialty
-      ? `<div class="specialty-banner"><strong>${esc(gym.specialty.tag)}${specExtraTone}</strong> · ${esc(gym.specialty.tip)}</div>`
+    const specExtraTone = (gym.themeRule && gym.themeRule.kind === 'six_tones') ? ` · ${(DATA.TONES[battle.activeSixTone]?.name || '').toUpperCase()}` : '';
+    const specPillHtml = gym.specialty
+      ? `<span class="prompt-spec-pill" title="${esc(gym.specialty.tip)}">${esc(gym.specialty.tag)}${esc(specExtraTone)}</span>`
       : '';
-    promptSlot.innerHTML = `${specBannerHtml}<div class="prompt-card ${battle.noAids ? 'inverse-intent' : ''}">
+    promptSlot.innerHTML = `<div class="prompt-card ${battle.noAids ? 'inverse-intent' : ''}">
       <div class="prompt-header">
-        <span class="prompt-type-lbl">${promptLabel}</span>
+        <span class="prompt-type-lbl">${promptLabel}${specPillHtml}</span>
         <div class="prompt-inline-audio">
           ${promptAudio ? '<button type="button" class="audio-btn" id="btn-prompt-audio">▶ Oír</button><button type="button" class="audio-btn slow" id="btn-prompt-slow" title="Lento 0.72x">🐢</button>' : ''}
         </div>
@@ -5968,7 +6154,7 @@
     ).join('');
     const maxSlots = 4;
 
-    traySlot.innerHTML = `<div class="fusion-tray balatro-dock ${matched ? 'fusion-ready' : isInvalidFusion ? 'is-invalid' : ''}">
+    traySlot.innerHTML = `<div class="table-stage-3d player-stage-3d"><div class="fusion-tray balatro-dock table-slab-3d player-slab-3d ${matched ? 'fusion-ready' : isInvalidFusion ? 'is-invalid' : ''}">
       <div class="tray-head">
         <div class="balatro-calc">
           <span class="bc-kind">${isInvalidFusion ? '⚠️' : matched ? '🔥' : '⚔'} ${esc(preview.kind)}</span>
@@ -5996,7 +6182,7 @@
         <button type="button" class="btn btn-gold btn-sm btn-3d" id="btn-end-turn" ${battle.busyAction ? 'disabled' : ''}>Fin ⏭</button>
       </div>
       ${itemBeltHtml}
-    </div>`;
+    </div></div>`;
 
     const isFreshDeal = handSlot.dataset.dealKey !== String(battle.dealKey);
     handSlot.dataset.dealKey = String(battle.dealKey);
@@ -6004,7 +6190,7 @@
       ${battle.hand.map((cid, i) => {
         if (BOOSTERS_MAP[cid]) {
           const bLvl = (state.boosters && state.boosters[cid]?.lvl) || 1;
-          return renderBoosterHandCard(BOOSTERS_MAP[cid], bLvl, isFreshDeal ? i : null);
+          return renderBoosterHandCard(BOOSTERS_MAP[cid], bLvl, isFreshDeal ? i : null, i);
         }
         const card = CARDS_MAP[cid];
         if (!card) return '';
@@ -6019,6 +6205,7 @@
           weakHit: card.type === activeWeak,
           eliminated: battle.eliminatedIds.includes(cid),
           dealIdx: isFreshDeal ? i : null,
+          fanIdx: i,
         });
       }).join('')}
     </div>`;
@@ -7933,7 +8120,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 10.0 · Balatro×Magic, Por Turnos &amp; Especialistas</div>
+      <div class="version-stamp">VietCards Dojo · Versión 11.0 · Reforma 2.5D &amp; Cámara Dual por Turnos</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;

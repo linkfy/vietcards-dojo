@@ -1,13 +1,13 @@
 /* VietCards Dojo — Offline Service Worker (iOS Safari Range-safe) */
-const CACHE_NAME = 'vietcards-dojo-v6-3';
+const CACHE_NAME = 'vietcards-dojo-v7-1';
 
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=63',
-  './data/curriculum.js?v=63',
-  './sakuga.js?v=63',
-  './app.js?v=63',
+  './styles.css?v=71',
+  './data/curriculum.js?v=70',
+  './sakuga.js?v=70',
+  './app.js?v=70',
   './manifest.json',
   './assets/images/apple-touch-icon.png',
   './assets/images/icon-192.png',
@@ -15,6 +15,7 @@ const CORE_ASSETS = [
   './assets/images/map_vietnam.webp',
   './assets/images/bg_lantern_market.webp',
   './assets/images/bg_jade_scroll.webp',
+  './assets/images/bg_village_map.webp',
   './assets/images/card_back.webp',
   './assets/images/bg_dojo_hub.webp',
   './assets/images/arena_hanoi.webp',
@@ -32,6 +33,31 @@ const CORE_ASSETS = [
   './assets/images/hero_monk.webp',
   './assets/images/hero_dragon.webp',
   './assets/images/pack_booster.webp',
+  './assets/images/items/item_coffee.webp',
+  './assets/images/items/item_freeze.webp',
+  './assets/images/items/item_chili.webp',
+  './assets/images/items/item_lantern.webp',
+  './assets/images/items/relic_dragonAmulet.webp',
+  './assets/images/items/relic_goldBell.webp',
+  './assets/images/items/relic_luckyCoin.webp',
+  './assets/images/items/relic_scholarSeal.webp',
+  './assets/images/items/battle_chest.webp',
+  './assets/images/village/bld_scrolls.webp',
+  './assets/images/village/bld_phin_cart.webp',
+  './assets/images/village/bld_tone_gong.webp',
+  './assets/images/village/bld_pho_house.webp',
+  './assets/images/village/bld_lantern_library.webp',
+  './assets/images/village/bld_dragon_sanctuary.webp',
+  './assets/images/village/bld_forge.webp',
+  './assets/images/materials/bamboo.webp',
+  './assets/images/materials/coffee_bean.webp',
+  './assets/images/materials/copper_ore.webp',
+  './assets/images/materials/silver_ore.webp',
+  './assets/images/materials/jade_shard.webp',
+  './assets/images/materials/ingot_copper.webp',
+  './assets/images/materials/ingot_silver.webp',
+  './assets/images/materials/ingot_gold.webp',
+  './assets/images/materials/ingot_dragon.webp',
 ];
 
 self.addEventListener('install', (event) => {

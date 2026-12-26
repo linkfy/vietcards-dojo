@@ -764,7 +764,7 @@
         { vi: 'bắt đầu', es: 'empezar' },
         { vi: 'nhé!', es: '¿vale?' },
       ],
-      hp: 165, enemyAtk: 14, shield: false, hideHints: false, audioOnlyRate: 0.28, trapRate: 0,
+      hp: 220, enemyAtk: 17, shield: false, hideHints: false, audioOnlyRate: 0.28, trapRate: 0,
       postureMax: 3, clashSec: 4.4, dominantTone: 'ngang',
       phase2: false, minComboLen: 1, maxComboLen: 2,
       atbSec: 15,
@@ -777,7 +777,7 @@
       dropPool: ['xin_chao', 'cam_on', 'toi', 'ban', 'co', 'khong', 'nuoc', 'ca_phe'],
       allowedCards: ['xin_chao', 'cam_on', 'toi', 'ban', 'co', 'khong', 'nuoc', 'ca_phe'],
       allowedRecipes: ['xin_chao_ban', 'cam_on_ban', 'khong_co'],
-      rewardWisdom: 85, rewardDong: 130, rewardEssence: 14,
+      rewardWisdom: 85, rewardDong: 110, rewardEssence: 12,
       unlockHint: 'Repasa Hanói para acumular copias y fusionar tus cartas a ★2.',
     },
     {
@@ -797,7 +797,7 @@
         { vi: 'phở', es: 'phở' },
         { vi: 'không?', es: '(¿?)' },
       ],
-      hp: 265, enemyAtk: 19, shield: false, hideHints: false, audioOnlyRate: 0.34, trapRate: 0.25,
+      hp: 390, enemyAtk: 24, shield: false, hideHints: false, audioOnlyRate: 0.34, trapRate: 0.25,
       postureMax: 4, clashSec: 3.8, dominantTone: 'hoi',
       phase2: false, minComboLen: 2, maxComboLen: 3,
       atbSec: 13.5,
@@ -810,7 +810,7 @@
       dropPool: ['muon', 'an', 'uong', 'pho', 'banh_mi', 'sua_da', 'ca_phe'],
       allowedCards: ['muon', 'an', 'uong', 'pho', 'banh_mi', 'sua_da', 'ca_phe', 'toi', 'khong'],
       allowedRecipes: ['ca_phe_sua_da', 'bao_nhieu_tien', 'toi_muon_an', 'toi_muon_uong'],
-      rewardWisdom: 170, rewardDong: 250, rewardEssence: 26,
+      rewardWisdom: 170, rewardDong: 210, rewardEssence: 22,
       unlockHint: 'Introduce Trampas de Tonos y dropea cartas de comida callejera.',
     },
     {
@@ -829,7 +829,7 @@
         { vi: 'ghép câu', es: 'une frases' },
         { vi: 'cho đúng!', es: '¡bien!' },
       ],
-      hp: 385, enemyAtk: 24, shield: true, hideHints: false, audioOnlyRate: 0.36, trapRate: 0.28,
+      hp: 580, enemyAtk: 31, shield: true, hideHints: false, audioOnlyRate: 0.36, trapRate: 0.28,
       postureMax: 5, clashSec: 3.5, dominantTone: 'sac',
       phase2: true, minComboLen: 2, maxComboLen: 3,
       atbSec: 12.5,
@@ -842,7 +842,7 @@
       dropPool: ['bao_nhieu', 'tien', 'cho_toi', 'mot', 'hai', 'ngon', 'rat', 'nhieu'],
       allowedCards: ['cho_toi', 'mot', 'hai', 'ngon', 'rat', 'nhieu', 'pho', 'banh_mi', 'cam_on', 'toi', 'khong', 'hieu'],
       allowedRecipes: ['rat_ngon', 'khong_cay', 'di_thang', 'cam_on_rat_nhieu', 'toi_khong_hieu', 'cho_toi_mot_pho', 'cho_toi_hai_banh_mi'],
-      rewardWisdom: 300, rewardDong: 440, rewardEssence: 45,
+      rewardWisdom: 300, rewardDong: 360, rewardEssence: 36,
       unlockHint: 'Escudo Gramatical activo (-70 % a palabras sueltas) + Fase 2.',
     },
     {
@@ -861,7 +861,7 @@
         { vi: 'sẵn sàng', es: 'listo' },
         { vi: 'chưa?', es: 'ya?' },
       ],
-      hp: 530, enemyAtk: 29, shield: true, hideHints: true, audioOnlyRate: 0.4, trapRate: 0.3,
+      hp: 820, enemyAtk: 38, shield: true, hideHints: true, audioOnlyRate: 0.4, trapRate: 0.3,
       postureMax: 5, clashSec: 3.3, dominantTone: 'huyen',
       phase2: true, minComboLen: 3, maxComboLen: 4,
       atbSec: 11.5,
@@ -874,7 +874,7 @@
       dropPool: ['xin_loi', 'hieu', 'di', 'thang', 'o_dau', 're_phai', 'hom_nay', 'cay'],
       allowedCards: ['di', 'thang', 'o_dau', 're_phai', 'hom_nay', 'hoc', 'toi', 'muon', 'uong', 'ca_phe', 'sua_da', 'cho_toi', 'mot', 'pho', 'rat', 'ngon'],
       allowedRecipes: ['pho_rat_ngon', 'hom_nay_toi_hoc', 'toi_muon_uong_ca_phe', 'cho_toi_mot_ca_phe_sua_da'],
-      rewardWisdom: 500, rewardDong: 720, rewardEssence: 70,
+      rewardWisdom: 500, rewardDong: 580, rewardEssence: 55,
       unlockHint: 'Pistas ocultas en cartas + fusiones de 4 cartas.',
     },
     {
@@ -892,7 +892,7 @@
         { vi: 'sẽ phải', es: 'tendrá que' },
         { vi: 'trả giá!', es: 'pagar caro' },
       ],
-      hp: 710, enemyAtk: 35, shield: true, hideHints: true, audioOnlyRate: 0.45, trapRate: 0.34,
+      hp: 1120, enemyAtk: 46, shield: true, hideHints: true, audioOnlyRate: 0.45, trapRate: 0.34,
       postureMax: 6, clashSec: 3.0, dominantTone: 'nang',
       phase2: true, minComboLen: 3, maxComboLen: 4,
       atbSec: 10.5,
@@ -905,7 +905,7 @@
       dropPool: ['thich', 'hoc', 'tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'xin_loi', 'cay'],
       allowedCards: ['xin_loi', 'toi', 'khong', 'hieu', 'an', 'cay', 'thich', 'pho', 'cho_toi', 'mot', 'nhe', 'ca_phe', 'sua_da', 'ten_la_gi', 'duoc'],
       allowedRecipes: ['toi_thich_an_pho', 'cho_toi_mot_pho_nhe', 'toi_khong_an_cay', 'xin_loi_toi_khong_hieu'],
-      rewardWisdom: 820, rewardDong: 1120, rewardEssence: 110,
+      rewardWisdom: 820, rewardDong: 880, rewardEssence: 85,
       unlockHint: 'Contraataques severos, retos auditivos puros y frases de 4 cartas.',
     },
     {
@@ -923,7 +923,7 @@
         { vi: 'tiếng Việt', es: 'vietnamita' },
         { vi: 'của ngươi!', es: 'tuyo' },
       ],
-      hp: 960, enemyAtk: 40, shield: true, hideHints: true, audioOnlyRate: 0.48, trapRate: 0.36,
+      hp: 1580, enemyAtk: 55, shield: true, hideHints: true, audioOnlyRate: 0.48, trapRate: 0.36,
       postureMax: 7, clashSec: 2.8, dominantTone: 'nga',
       phase2: true, minComboLen: 4, maxComboLen: 4,
       atbSec: 9.5,
@@ -936,42 +936,75 @@
       dropPool: ['tieng_viet', 'ten_la_gi', 'nhe', 'duoc', 'thich', 'hoc', 'hom_nay'],
       allowedCards: ['toi', 'thich', 'hoc', 'tieng_viet', 'hom_nay', 'ca_phe', 'rat', 'ngon', 'cho_toi', 'mot', 'pho', 'nhe', 'khong', 'an', 'cay', 'xin_loi', 'hieu', 'sua_da', 'o_dau', 're_phai', 'ten_la_gi', 'duoc'],
       allowedRecipes: ['toi_thich_hoc_tieng_viet', 'hom_nay_ca_phe_rat_ngon', 'cho_toi_mot_ca_phe_sua_da', 'xin_loi_toi_khong_hieu', 'toi_thich_an_pho', 'toi_khong_an_cay'],
-      rewardWisdom: 1500, rewardDong: 2200, rewardEssence: 220,
+      rewardWisdom: 1500, rewardDong: 1700, rewardEssence: 180,
       unlockHint: '¡Duelo final de 2 Fases contra el Gran Maestro!',
     },
   ];
 
-  // 6 Incremental Dojo Generators
+  // 7 Incremental Village Dojo Buildings (bilingual ES/VI, interactive map nodes, unique traits & material yields)
   const DOJO_UPGRADES = [
     {
-      id: 'scrolls', name: 'Pergaminos de Loto', icon: '📜',
-      desc: 'Genera Sabiduría constante estudiando los 6 tonos.',
-      baseCost: 35, costScale: 1.48, wisdomPerSec: 1.5, dongPerSec: 0, maxHpBonus: 0, atkBonus: 0,
+      id: 'scrolls', name: 'Casa de Pergaminos', viName: 'Nhà Cuộn Giấy', viLiteral: 'casa · rollo · papel', phonetic: 'ñá kuón yéi',
+      icon: '📜', img: 'assets/images/village/bld_scrolls.webp',
+      mapX: 30, mapY: 31,
+      desc: 'Produce Sabiduría y rollos de bambú estudiando los 6 tonos.',
+      uniqueTrait: '+4 %/nv Sabiduría en combates y práctica',
+      matId: 'bamboo', matPerMin: 0.8,
+      baseCost: 60, costScale: 1.58, wisdomPerSec: 1.2, dongPerSec: 0, maxHpBonus: 0, atkBonus: 0,
     },
     {
-      id: 'phin_cart', name: 'Puesto de Cà Phê Phin', icon: '☕',
-      desc: 'Vende café helado y genera Đồng cada segundo.',
-      baseCost: 60, costScale: 1.5, wisdomPerSec: 0.4, dongPerSec: 2.2, maxHpBonus: 0, atkBonus: 0,
+      id: 'phin_cart', name: 'Zona de Cà Phê Phin', viName: 'Quán Cà Phê Phin', viLiteral: 'local · café · filtro', phonetic: 'kuán ka fé fin',
+      icon: '☕', img: 'assets/images/village/bld_phin_cart.webp',
+      mapX: 72, mapY: 28,
+      desc: 'Vende café helado vietnamita generando Đồng y granos tostados.',
+      uniqueTrait: '+3 %/nv carga de Overdrive y Fiebre',
+      matId: 'coffee_bean', matPerMin: 0.75,
+      baseCost: 110, costScale: 1.62, wisdomPerSec: 0.3, dongPerSec: 1.1, maxHpBonus: 0, atkBonus: 0,
     },
     {
-      id: 'tone_gong', name: 'Campana de Tonos', icon: '🔔',
-      desc: 'Aumenta tu HP máximo (+14) y genera Sabiduría.',
-      baseCost: 130, costScale: 1.55, wisdomPerSec: 3.2, dongPerSec: 0.8, maxHpBonus: 14, atkBonus: 0,
+      id: 'forge', name: 'Forja del Maestro', viName: 'Lò Rèn Bậc Thầy', viLiteral: 'horno · forja · maestro', phonetic: 'lò rèn bak tái',
+      icon: '🔥', img: 'assets/images/village/bld_forge.webp',
+      mapX: 49, mapY: 49,
+      desc: 'Funde lingotes de Cobre, Plata, Oro y Dragón para templar cartas y frases.',
+      uniqueTrait: '+12 %/nv vel. materiales · Nv.1–4 recetas · +8 %/nv doble forja',
+      matId: 'copper_ore', matPerMin: 0.45,
+      baseCost: 75, costScale: 1.85, wisdomPerSec: 0.4, dongPerSec: 0.4, maxHpBonus: 0, atkBonus: 3,
     },
     {
-      id: 'pho_house', name: 'Casa de Phở Tradicional', icon: '🍜',
-      desc: 'Ingresos altos en Đồng y poder de ataque (+4).',
-      baseCost: 260, costScale: 1.58, wisdomPerSec: 1.2, dongPerSec: 6.5, maxHpBonus: 0, atkBonus: 4,
+      id: 'tone_gong', name: 'Pabellón Campana', viName: 'Gác Chuông Thanh', viLiteral: 'torre · campana · tono', phonetic: 'gák chuông tán',
+      icon: '🔔', img: 'assets/images/village/bld_tone_gong.webp',
+      mapX: 18, mapY: 59,
+      desc: 'Aumenta tu HP máximo (+10/nv) y extrae mineral de cobre resonante.',
+      uniqueTrait: '+0.08 s/nv margen en Choques (máx. +0.8 s)',
+      matId: 'copper_ore', matPerMin: 0.65,
+      baseCost: 220, costScale: 1.66, wisdomPerSec: 2.4, dongPerSec: 0.4, maxHpBonus: 10, atkBonus: 0,
     },
     {
-      id: 'lantern_library', name: 'Biblioteca de Linternas', icon: '🏮',
-      desc: 'Gran flujo de Sabiduría y +8 de ataque de frase.',
-      baseCost: 540, costScale: 1.62, wisdomPerSec: 8.5, dongPerSec: 4.0, maxHpBonus: 10, atkBonus: 8,
+      id: 'pho_house', name: 'Casa de Phở Cổ', viName: 'Tiệm Phở Cổ', viLiteral: 'tienda · phở · antigua', phonetic: 'tiém fở kổ',
+      icon: '🍜', img: 'assets/images/village/bld_pho_house.webp',
+      mapX: 82, mapY: 58,
+      desc: 'Ingresos altos en Đồng, ataque (+2/nv) y mineral de plata del mercado.',
+      uniqueTrait: '+4 %/nv monedas (₫) por golpe de carta',
+      matId: 'silver_ore', matPerMin: 0.55,
+      baseCost: 460, costScale: 1.68, wisdomPerSec: 0.9, dongPerSec: 3.0, maxHpBonus: 0, atkBonus: 2,
     },
     {
-      id: 'dragon_sanctuary', name: 'Santuario del Dragón', icon: '🐉',
-      desc: 'Dominio total: Sabiduría, Đồng y +25 HP / +15 ATK.',
-      baseCost: 1150, costScale: 1.68, wisdomPerSec: 19.0, dongPerSec: 15.0, maxHpBonus: 25, atkBonus: 15,
+      id: 'lantern_library', name: 'Biblioteca Linternas', viName: 'Thư Viện Đèn Lồng', viLiteral: 'biblioteca · farol', phonetic: 'tư vién dèn lồng',
+      icon: '🏮', img: 'assets/images/village/bld_lantern_library.webp',
+      mapX: 22, mapY: 82,
+      desc: 'Gran flujo de Sabiduría, +4 ATK/nv y fragmentos de jade luminoso.',
+      uniqueTrait: '+4 %/nv daño en Fusiones de Frases',
+      matId: 'jade_shard', matPerMin: 0.42,
+      baseCost: 950, costScale: 1.72, wisdomPerSec: 5.5, dongPerSec: 1.8, maxHpBonus: 8, atkBonus: 4,
+    },
+    {
+      id: 'dragon_sanctuary', name: 'Santuario del Dragón', viName: 'Đền Rồng Ngọc', viLiteral: 'templo · dragón · jade', phonetic: 'dèn rồng ngók',
+      icon: '🐉', img: 'assets/images/village/bld_dragon_sanctuary.webp',
+      mapX: 81, mapY: 80,
+      desc: 'Dominio total: Sabiduría, Đồng, +18 HP/+7 ATK y jade sagrado.',
+      uniqueTrait: '+3 %/nv prob. de doble botín de materiales/copias',
+      matId: 'jade_shard', matPerMin: 0.65,
+      baseCost: 2100, costScale: 1.76, wisdomPerSec: 12.0, dongPerSec: 6.5, maxHpBonus: 18, atkBonus: 7,
     },
   ];
 
@@ -979,32 +1012,32 @@
   const PACKS = [
     {
       id: 'pack_basic', name: 'Sobre del Mercado', subtitle: 'Cartas Nivel 1–2 (3 cartas · copias para fusionar)',
-      cost: 130, minGymUnlocked: 1, tiers: [1, 2], newRate: 0.45, essenceBonus: 6, badge: 'Básico', color: '#1e7f5f',
+      cost: 280, minGymUnlocked: 1, tiers: [1, 2], newRate: 0.45, essenceBonus: 6, badge: 'Básico', color: '#1e7f5f',
     },
     {
       id: 'pack_sage', name: 'Sobre de Linterna', subtitle: 'Cartas Nivel 2–4 (3 cartas · copias avanzadas)',
-      cost: 310, minGymUnlocked: 2, tiers: [2, 3, 4], newRate: 0.42, essenceBonus: 14, badge: 'Avanzado', color: '#c48a18',
+      cost: 680, minGymUnlocked: 2, tiers: [2, 3, 4], newRate: 0.42, essenceBonus: 14, badge: 'Avanzado', color: '#c48a18',
     },
     {
       id: 'pack_imperial', name: 'Sobre Imperial Dragón', subtitle: 'Cartas Nivel 4–6 (3 cartas · alto poder)',
-      cost: 620, minGymUnlocked: 4, tiers: [4, 5, 6], newRate: 0.40, essenceBonus: 26, badge: 'Maestro', color: '#a8282b',
+      cost: 1450, minGymUnlocked: 4, tiers: [4, 5, 6], newRate: 0.40, essenceBonus: 26, badge: 'Maestro', color: '#a8282b',
     },
   ];
 
   // 4 Battle Consumables (bought with ₫ in Tienda, used mid-battle)
   const CONSUMABLES = [
-    { id: 'coffee', name: 'Cà Phê Sữa Đá', icon: '☕', cost: 45, desc: 'Cura 40 % HP y frena 3 s al rival.' },
-    { id: 'freeze', name: 'Hielo de Hạ Long', icon: '🧊', cost: 60, desc: 'Congela la barra ATB del rival 10 s.' },
-    { id: 'chili', name: 'Chile de Huế', icon: '🔥', cost: 75, desc: 'Próximo golpe ×2 daño y rompe Escudo.' },
-    { id: 'lantern', name: 'Linterna Guía', icon: '🏮', cost: 50, desc: 'Revela pistas y marca la 1.ª carta correcta.' },
+    { id: 'coffee', img: 'assets/images/items/item_coffee.webp', name: 'Cà Phê Sữa Đá', icon: '☕', cost: 95, desc: 'Cura 40 % HP y frena 3 s al rival.' },
+    { id: 'freeze', img: 'assets/images/items/item_freeze.webp', name: 'Hielo de Hạ Long', icon: '🧊', cost: 130, desc: 'Congela la barra ATB del rival 10 s.' },
+    { id: 'chili', img: 'assets/images/items/item_chili.webp', name: 'Chile de Huế', icon: '🔥', cost: 165, desc: 'Próximo golpe ×2 daño y rompe Escudo.' },
+    { id: 'lantern', img: 'assets/images/items/item_lantern.webp', name: 'Linterna Guía', icon: '🏮', cost: 110, desc: 'Revela pistas y marca la 1.ª carta correcta.' },
   ];
 
   // 4 Permanent Upgradeable Relics (bought with ₫ + ◈ Essence)
   const RELICS = [
-    { id: 'dragonAmulet', name: 'Amuleto Dragón', icon: '🐉', baseDong: 180, baseEss: 15, maxLvl: 5, desc: '+20 % daño en fusiones de frases por nivel.' },
-    { id: 'goldBell', name: 'Campana de Oro', icon: '🔔', baseDong: 220, baseEss: 18, maxLvl: 5, desc: 'Ralentiza 12 % el ataque del rival por nivel.' },
-    { id: 'luckyCoin', name: 'Moneda de Saigón', icon: '🍀', baseDong: 160, baseEss: 12, maxLvl: 5, desc: '+25 % dinero (₫) por golpe y combate por nivel.' },
-    { id: 'scholarSeal', name: 'Sello del Erudito', icon: '📜', baseDong: 260, baseEss: 22, maxLvl: 5, desc: '+1 copia de carta extra al ganar gimnasios.' },
+    { id: 'dragonAmulet', img: 'assets/images/items/relic_dragonAmulet.webp', name: 'Amuleto Dragón', icon: '🐉', baseDong: 420, baseEss: 24, maxLvl: 5, desc: '+20 % daño en fusiones de frases por nivel.' },
+    { id: 'goldBell', img: 'assets/images/items/relic_goldBell.webp', name: 'Campana de Oro', icon: '🔔', baseDong: 520, baseEss: 30, maxLvl: 5, desc: 'Ralentiza 12 % el ataque del rival por nivel.' },
+    { id: 'luckyCoin', img: 'assets/images/items/relic_luckyCoin.webp', name: 'Moneda de Saigón', icon: '🍀', baseDong: 380, baseEss: 20, maxLvl: 5, desc: '+25 % dinero (₫) por golpe y combate por nivel.' },
+    { id: 'scholarSeal', img: 'assets/images/items/relic_scholarSeal.webp', name: 'Sello del Erudito', icon: '📜', baseDong: 620, baseEss: 36, maxLvl: 5, desc: '+1 copia de carta extra al ganar gimnasios.' },
   ];
 
   const DIFFICULTIES = {
@@ -1068,11 +1101,12 @@
 
   // ---- FREE-TO-PLAY GACHA: HEROES, COSMETICS & CONFIG (0 real money) ----
   const GACHA_CONFIG = {
-    singleCost: 180,
-    multiCost: 800,
+    singleCost: 420,
+    multiCost: 1850,
     multiCount: 5,
-    pityMax: 15,
-    rates: { rare: 0.62, epic: 0.28, legendary: 0.10 },
+    pityMax: 50,
+    rates: { common: 0.64, rare: 0.26, epic: 0.085, legendary: 0.015 },
+    heroChance: { rare: 0.54, epic: 0.41, legendary: 0.40 },
   };
 
   const HEROES = [
@@ -1083,25 +1117,25 @@
       bonusBase: { hpPct: 0.08 }, bonusPerLvl: { hpPct: 0.04 },
     },
     {
-      id: 'mei', name: 'Mei', title: 'Bailarina de Linternas', rarity: 'rare', stars: 2, starter: false,
+      id: 'mei', pullWeight: 50, dropRateLabel: '7.0%', name: 'Mei', title: 'Bailarina de Linternas', rarity: 'rare', stars: 2, starter: false,
       portrait: 'assets/images/hero_lantern.webp', accent: '#c9382b',
       passiveDesc: '+15 % daño en Fusiones (+5 %/nv) y +15 % ₫',
       bonusBase: { fusionPct: 0.15, coinPct: 0.15 }, bonusPerLvl: { fusionPct: 0.05, coinPct: 0.04 },
     },
     {
-      id: 'khoa', name: 'Khoa', title: 'Estratega de Saigón', rarity: 'rare', stars: 2, starter: false,
+      id: 'khoa', pullWeight: 50, dropRateLabel: '7.0%', name: 'Khoa', title: 'Estratega de Saigón', rarity: 'rare', stars: 2, starter: false,
       portrait: 'assets/images/hero_saigon.webp', accent: '#21737d',
       passiveDesc: '+0.45 s en Choques (+0.15 s/nv) y +12 % Overdrive',
       bonusBase: { clashAddSec: 0.45, odPct: 0.12 }, bonusPerLvl: { clashAddSec: 0.15, odPct: 0.05 },
     },
     {
-      id: 'thao', name: 'Thảo', title: 'Monje de los 6 Tonos', rarity: 'epic', stars: 3, starter: false,
+      id: 'thao', pullWeight: 100, dropRateLabel: '3.5%', name: 'Thảo', title: 'Monje de los 6 Tonos', rarity: 'epic', stars: 3, starter: false,
       portrait: 'assets/images/hero_monk.webp', accent: '#9e3e5d',
       passiveDesc: '+25 % daño en Resonancia Tonal (+7 %/nv) y -1 Postura extra en Parry',
       bonusBase: { resonancePct: 0.25, parryPostureBonus: 1 }, bonusPerLvl: { resonancePct: 0.07 },
     },
     {
-      id: 'long', name: 'Long', title: 'Caballero Dragón', rarity: 'legendary', stars: 4, starter: false,
+      id: 'long', pullWeight: 100, dropRateLabel: '0.6%', name: 'Long', title: 'Caballero Dragón', rarity: 'legendary', stars: 4, starter: false,
       portrait: 'assets/images/hero_dragon.webp', accent: '#d9a534',
       passiveDesc: '+1 ⚡ extra en turno 1 y +15 % ataque total (+6 %/nv)',
       bonusBase: { startBonusEnergy: 1, atkPct: 0.15 }, bonusPerLvl: { atkPct: 0.06 },
@@ -1119,6 +1153,9 @@
     { id: 'skin_lacquer', kind: 'skin', name: 'Laca Carmesí', rarity: 'rare', starter: false, color: '#b02e23', desc: 'Cartas lacadas en rojo real y oro.' },
     { id: 'skin_jade', kind: 'skin', name: 'Jade Imperial', rarity: 'epic', starter: false, color: '#1b8a6b', desc: 'Borde de jade translúcido brillante.' },
     { id: 'skin_obsidian', kind: 'skin', name: 'Obsidiana Dragón', rarity: 'legendary', starter: false, color: '#2b1b42', desc: 'Fondo oscuro celestial con filo dorado.' },
+    { id: 'skin_gold_master', kind: 'skin', name: 'Oro Maestro', rarity: 'epic', starter: false, meritOnly: true, color: '#e6a817', desc: 'Mérito: sube 1 frase a rango Oro.' },
+    { id: 'skin_platinum_master', kind: 'skin', name: 'Platino Imperial', rarity: 'legendary', starter: false, meritOnly: true, color: '#6fd8ff', desc: 'Mérito: sube 1 frase a rango Platino.' },
+    { id: 'skin_diamond_master', kind: 'skin', name: 'Diamante Maestro', rarity: 'legendary', starter: false, meritOnly: true, color: '#b47cff', desc: 'Mérito supremo: sube 1 frase a Diamante.' },
     // Titles
     { id: 'title_default', kind: 'title', name: 'Sin Título', rarity: 'common', starter: true, color: '#6b6355', desc: 'Muestra tu rango por medallas.' },
     { id: 'title_lantern', kind: 'title', name: 'Cazador de Tonos', rarity: 'rare', starter: false, color: '#d87a1c', desc: 'Título visible junto a tu rango.' },
@@ -1126,9 +1163,81 @@
     { id: 'title_emperor', kind: 'title', name: 'Emperador Dragón', rarity: 'legendary', starter: false, color: '#d9a534', desc: 'Título supremo del Dojo.' },
   ];
 
+  // 6 Progressive Mastery Ranks for Card Combinations (Copper -> Diamond Master)
+  const RECIPE_TIERS = [
+    { lvl: 1, id: 'copper', name: 'Cobre', icon: '🥉', mult: 1.0, usesNeed: 2, wCost: 90, dCost: 180, eCost: 10, ingotId: 'ingot_copper', ingotQty: 1, postureExtra: 0, coinMult: 1.0 },
+    { lvl: 2, id: 'bronze', name: 'Bronce', icon: '🛡️', mult: 1.12, usesNeed: 5, wCost: 220, dCost: 420, eCost: 24, ingotId: 'ingot_silver', ingotQty: 1, postureExtra: 0, coinMult: 1.05 },
+    { lvl: 3, id: 'silver', name: 'Plata', icon: '🥈', mult: 1.26, usesNeed: 10, wCost: 520, dCost: 950, eCost: 52, ingotId: 'ingot_gold', ingotQty: 1, postureExtra: 0, coinMult: 1.1 },
+    { lvl: 4, id: 'gold', name: 'Oro', icon: '🥇', mult: 1.42, usesNeed: 18, wCost: 1200, dCost: 2100, eCost: 110, ingotId: 'ingot_gold', ingotQty: 2, postureExtra: 1, coinMult: 1.15 },
+    { lvl: 5, id: 'platinum', name: 'Platino', icon: '💠', mult: 1.62, usesNeed: 30, wCost: 2800, dCost: 4800, eCost: 240, ingotId: 'ingot_dragon', ingotQty: 1, postureExtra: 1, coinMult: 1.2 },
+    { lvl: 6, id: 'diamond', name: 'Diamante Maestro', icon: '💎', mult: 1.85, usesNeed: 0, wCost: 0, dCost: 0, eCost: 0, ingotId: null, ingotQty: 0, postureExtra: 1, coinMult: 1.25 },
+  ];
+
+  // 9 Village Crafting Materials & Forged Ingots (bilingual ES/VI)
+  const MATERIALS = [
+    { id: 'bamboo', name: 'Papel Bambú', vi: 'Giấy Tre', literal: 'papel · bambú', phonetic: 'yéi tre', kind: 'raw', img: 'assets/images/materials/bamboo.webp', desc: 'Producido en Casa de Pergaminos y batallas iniciales.' },
+    { id: 'coffee_bean', name: 'Grano de Café', vi: 'Hạt Cà Phê', literal: 'semilla · café', phonetic: 'hát ka fé', kind: 'raw', img: 'assets/images/materials/coffee_bean.webp', desc: 'Tostado en la Zona de Cà Phê Phin.' },
+    { id: 'copper_ore', name: 'Mineral de Cobre', vi: 'Quặng Đồng', literal: 'mena · cobre', phonetic: 'kuáng dồng', kind: 'raw', img: 'assets/images/materials/copper_ore.webp', desc: 'Extraído en Campana de Tonos y la Forja.' },
+    { id: 'silver_ore', name: 'Mineral de Plata', vi: 'Quặng Bạc', literal: 'mena · plata', phonetic: 'kuáng bák', kind: 'raw', img: 'assets/images/materials/silver_ore.webp', desc: 'Conseguido en Casa de Phở y gimnasios medios.' },
+    { id: 'jade_shard', name: 'Fragmento de Jade', vi: 'Mảnh Ngọc Bích', literal: 'trozo · jade', phonetic: 'mản ngók bík', kind: 'raw', img: 'assets/images/materials/jade_shard.webp', desc: 'Hallado en Biblioteca, Santuario y duelos finales.' },
+    { id: 'ingot_copper', name: 'Lingote de Cobre', vi: 'Thỏi Đồng', literal: 'barra · cobre', phonetic: 'tỏi dồng', kind: 'ingot', img: 'assets/images/materials/ingot_copper.webp', desc: 'Forjado para templar cartas, subir ★2→★3 y frases a Bronce.' },
+    { id: 'ingot_silver', name: 'Lingote de Plata', vi: 'Thỏi Bạc', literal: 'barra · plata', phonetic: 'tỏi bák', kind: 'ingot', img: 'assets/images/materials/ingot_silver.webp', desc: 'Fusión de cobre + plata para cartas ★3→★4 y frases a Plata.' },
+    { id: 'ingot_gold', name: 'Lingote de Oro', vi: 'Thỏi Vàng', literal: 'barra · oro', phonetic: 'tỏi vàng', kind: 'ingot', img: 'assets/images/materials/ingot_gold.webp', desc: 'Lingote imperial para cartas ★4→★5 y frases Oro/Platino.' },
+    { id: 'ingot_dragon', name: 'Lingote Dragón', vi: 'Thỏi Kim Cương', literal: 'barra · diamante', phonetic: 'tỏi kim kương', kind: 'ingot', img: 'assets/images/materials/ingot_dragon.webp', desc: 'Aleación suprema para templado Diamante y frases Maestras.' },
+  ];
+
+  // 6 Smelting & Crafting Recipes in Lò Rèn Bậc Thầy (The Forge)
+  const FORGE_RECIPES = [
+    {
+      id: 'craft_ingot_copper', name: 'Fundir Lingote de Cobre', viName: 'Đúc Thỏi Đồng',
+      reqForgeLvl: 1, mats: { copper_ore: 4, bamboo: 2 }, dong: 40, essence: 0,
+      out: { type: 'material', id: 'ingot_copper', qty: 1 },
+      desc: 'Sirve para templar cartas Nv.1, fusionar ★2→★3 y subir frases a Bronce.',
+    },
+    {
+      id: 'craft_ingot_silver', name: 'Fundir Lingote de Plata', viName: 'Đúc Thỏi Bạc',
+      reqForgeLvl: 2, mats: { ingot_copper: 2, silver_ore: 4 }, dong: 120, essence: 0,
+      out: { type: 'material', id: 'ingot_silver', qty: 1 },
+      desc: 'Sirve para templar cartas Nv.2, fusionar ★3→★4 y subir frases a Plata.',
+    },
+    {
+      id: 'craft_ingot_gold', name: 'Fundir Lingote de Oro', viName: 'Đúc Thỏi Vàng',
+      reqForgeLvl: 3, mats: { ingot_silver: 2, jade_shard: 3 }, dong: 320, essence: 0,
+      out: { type: 'material', id: 'ingot_gold', qty: 1 },
+      desc: 'Sirve para templar cartas Nv.3, fusionar ★4→★5 y frases Oro/Platino.',
+    },
+    {
+      id: 'craft_ingot_dragon', name: 'Forjar Lingote Dragón', viName: 'Rèn Thỏi Kim Cương',
+      reqForgeLvl: 4, mats: { ingot_gold: 2, jade_shard: 5 }, dong: 750, essence: 25,
+      out: { type: 'material', id: 'ingot_dragon', qty: 1 },
+      desc: 'Material mítico: templado Diamante de cartas y frases Diamante Maestro.',
+    },
+    {
+      id: 'craft_brew_coffee', name: 'Preparar Cà Phê Sữa Đá', viName: 'Pha Cà Phê Sữa Đá',
+      reqForgeLvl: 1, mats: { coffee_bean: 5 }, dong: 30, essence: 0,
+      out: { type: 'item', id: 'coffee', qty: 1 },
+      desc: 'Convierte granos de la Zona de Café en una poción de combate.',
+    },
+    {
+      id: 'craft_wisdom_scroll', name: 'Escribir Pergamino Sabio', viName: 'Viết Cuộn Tri Thức',
+      reqForgeLvl: 1, mats: { bamboo: 6, coffee_bean: 2 }, dong: 0, essence: 0,
+      out: { type: 'currency', wisdom: 65, essence: 8 },
+      desc: 'Transforma papel de bambú y café en +65 ✦ Sabiduría y +8 ◈ Esencia.',
+    },
+  ];
+
+  // 5 Card Tempering Ranks (Rèn Thẻ) using forged ingots
+  const CARD_FORGE_TIERS = [
+    { lvl: 0, id: 'raw', name: 'Sin templar', vi: 'Thẻ Thô', icon: '', color: '#6e5f4d', atkMult: 1.0, coinMult: 1.0, ingotId: null, ingotQty: 0, dong: 0 },
+    { lvl: 1, id: 'copper', name: 'Templado Cobre', vi: 'Cường Hóa Đồng', icon: '🥉', color: '#c46f38', atkMult: 1.12, coinMult: 1.15, ingotId: 'ingot_copper', ingotQty: 1, dong: 80 },
+    { lvl: 2, id: 'silver', name: 'Templado Plata', vi: 'Cường Hóa Bạc', icon: '🥈', color: '#8ba4b8', atkMult: 1.26, coinMult: 1.30, ingotId: 'ingot_silver', ingotQty: 1, dong: 200 },
+    { lvl: 3, id: 'gold', name: 'Templado Oro', vi: 'Cường Hóa Vàng', icon: '🥇', color: '#e6a817', atkMult: 1.44, coinMult: 1.50, ingotId: 'ingot_gold', ingotQty: 1, dong: 480 },
+    { lvl: 4, id: 'diamond', name: 'Templado Diamante', vi: 'Cường Hóa Kim Cương', icon: '💎', color: '#9c6bff', atkMult: 1.68, coinMult: 1.75, ingotId: 'ingot_dragon', ingotQty: 1, dong: 950 },
+  ];
+
   window.VIET_DATA = {
     TONES, TYPES, CARDS, RECIPES, TRAPS, GYMS, DOJO_UPGRADES, PACKS, CONSUMABLES, RELICS, DIFFICULTIES,
     DAILY_QUEST_POOL, ACHIEVEMENTS, STAR_MILESTONES, ROULETTE_REWARDS, ENDLESS_BLESSINGS,
-    GACHA_CONFIG, HEROES, COSMETICS,
+    GACHA_CONFIG, HEROES, COSMETICS, RECIPE_TIERS, MATERIALS, FORGE_RECIPES, CARD_FORGE_TIERS,
   };
 })();

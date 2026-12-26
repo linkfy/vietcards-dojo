@@ -9,8 +9,24 @@
   const UPGRADES_MAP = Object.fromEntries(DATA.DOJO_UPGRADES.map((u) => [u.id, u]));
   const HEROES_MAP = Object.fromEntries((DATA.HEROES || []).map((h) => [h.id, h]));
   const COSMETICS_MAP = Object.fromEntries((DATA.COSMETICS || []).map((c) => [c.id, c]));
+  const MATERIALS_MAP = Object.fromEntries((DATA.MATERIALS || []).map((m) => [m.id, m]));
+  const FORGE_RECIPES_MAP = Object.fromEntries((DATA.FORGE_RECIPES || []).map((r) => [r.id, r]));
 
   // ---------------- STATE & LOCALSTORAGE PERSISTENCE ----------------
+  function createDefaultMaterials() {
+    return {
+      bamboo: 2,
+      coffee_bean: 1,
+      copper_ore: 2,
+      silver_ore: 0,
+      jade_shard: 0,
+      ingot_copper: 0,
+      ingot_silver: 0,
+      ingot_gold: 0,
+      ingot_dragon: 0,
+    };
+  }
+
   function createDefaultSave() {
     const owned = {};
     const cardStars = {};
@@ -31,20 +47,25 @@
       relics[r.id] = 0;
     });
     return {
-      version: 3,
+      version: 4,
       wisdom: 45,
       dong: 120,
       essence: 15,
       cards: owned,
       cardStars,
       cardCopies,
+      cardForge: {},
       gymWins: {},
       gymStars: {},
       starMilestonesClaimed: [],
       favCardId: null,
       items: { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
       relics,
+      materials: createDefaultMaterials(),
+      villageAcc: {},
       discoveredRecipes: [],
+      recipeLevels: {},
+      recipeXp: {},
       badges: [],
       upgrades,
       difficulty: 'desafio',
@@ -76,6 +97,7 @@
         postureBreaks: 0,
         koFinishers: 0,
         toneResonances: 0,
+        itemsForged: 0,
       },
       fxReduced: false,
       gacha: {
@@ -84,6 +106,7 @@
         totalPulls: 0,
         heroes: { kai: 1 },
         heroShards: {},
+        heroFusions: {},
         cosmetics: ['aura_default', 'skin_default', 'title_default'],
         equippedHero: 'kai',
         equippedAura: 'aura_default',
@@ -114,22 +137,29 @@
         if (!gymWins[gid]) gymWins[gid] = 1;
         if (!gymStars[gid]) gymStars[gid] = 1;
       });
+      const upgrades = { ...base.upgrades, ...(parsed.upgrades || {}) };
+      if (upgrades.forge == null) upgrades.forge = 0;
       return {
         ...base,
         ...parsed,
-        version: 3,
+        version: 4,
         cards,
         cardStars,
         cardCopies,
+        cardForge: parsed.cardForge && typeof parsed.cardForge === 'object' ? { ...parsed.cardForge } : {},
         gymWins,
         gymStars,
         starMilestonesClaimed: Array.isArray(parsed.starMilestonesClaimed) ? parsed.starMilestonesClaimed : [],
         favCardId: parsed.favCardId && cards[parsed.favCardId] ? parsed.favCardId : null,
         items: parsed.items ? { coffee: 0, freeze: 0, chili: 0, lantern: 0, ...parsed.items } : { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
         relics: { ...base.relics, ...(parsed.relics || {}) },
-        upgrades: { ...base.upgrades, ...(parsed.upgrades || {}) },
+        materials: { ...createDefaultMaterials(), ...(parsed.materials && typeof parsed.materials === 'object' ? parsed.materials : {}) },
+        villageAcc: parsed.villageAcc && typeof parsed.villageAcc === 'object' ? { ...parsed.villageAcc } : {},
+        upgrades,
         stats: { ...base.stats, ...(parsed.stats || {}) },
         discoveredRecipes: Array.isArray(parsed.discoveredRecipes) ? parsed.discoveredRecipes : [],
+        recipeLevels: parsed.recipeLevels && typeof parsed.recipeLevels === 'object' ? { ...parsed.recipeLevels } : {},
+        recipeXp: parsed.recipeXp && typeof parsed.recipeXp === 'object' ? { ...parsed.recipeXp } : {},
         badges,
         difficulty: DATA.DIFFICULTIES[parsed.difficulty] ? parsed.difficulty : 'desafio',
         sfxMuted: !!parsed.sfxMuted,
@@ -146,6 +176,7 @@
             totalPulls: Number(g.totalPulls || 0),
             heroes,
             heroShards: { ...(g.heroShards || {}) },
+            heroFusions: { ...(g.heroFusions || {}) },
             cosmetics: cos,
             equippedHero: g.equippedHero && heroes[g.equippedHero] ? g.equippedHero : 'kai',
             equippedAura: g.equippedAura && cos.includes(g.equippedAura) ? g.equippedAura : 'aura_default',
@@ -180,7 +211,38 @@
     }
   }
 
-  // Offline incremental earnings calculation (Dojo generators + owned Card Stars passive ₫/s)
+  function getVillageBonuses() {
+    const u = state.upgrades || {};
+    const scrollsLvl = u.scrolls || 0;
+    const phinLvl = u.phin_cart || 0;
+    const forgeLvl = u.forge || 0;
+    const gongLvl = u.tone_gong || 0;
+    const phoLvl = u.pho_house || 0;
+    const libLvl = u.lantern_library || 0;
+    const sancLvl = u.dragon_sanctuary || 0;
+    const matSpeedMult = 1 + forgeLvl * 0.12;
+    const matPerMin = {};
+    DATA.DOJO_UPGRADES.forEach((b) => {
+      const lv = u[b.id] || 0;
+      if (b.matId && b.matPerMin && lv > 0) {
+        matPerMin[b.matId] = (matPerMin[b.matId] || 0) + b.matPerMin * lv * matSpeedMult;
+      }
+    });
+    return {
+      wisdomBattleMult: 1 + scrollsLvl * 0.04,
+      odChargeMult: 1 + phinLvl * 0.03,
+      clashBonusSec: Math.min(0.8, gongLvl * 0.08),
+      cardCoinMult: 1 + phoLvl * 0.04,
+      fusionDmgMult: 1 + libLvl * 0.04,
+      forgeLvl,
+      matSpeedMult,
+      doubleCraftChance: Math.min(0.4, forgeLvl * 0.08),
+      doubleDropChance: Math.min(0.35, sancLvl * 0.03),
+      matPerMin,
+    };
+  }
+
+  // Offline incremental earnings calculation (Village Dojo generators + owned Card Stars passive ₫/s)
   function computeRates() {
     let wisdomPerSec = 0.2;
     let dongPerSec = 0.2;
@@ -197,8 +259,8 @@
     Object.keys(state.cards).forEach((cid) => {
       const star = state.cardStars[cid] || 1;
       if (star > 1) {
-        dongPerSec += (star - 1) * 0.45;
-        wisdomPerSec += (star - 1) * 0.2;
+        dongPerSec += (star - 1) * 0.35;
+        wisdomPerSec += (star - 1) * 0.15;
       }
     });
     const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
@@ -208,17 +270,27 @@
 
   function applyOfflineProgress() {
     const now = Date.now();
-    const elapsedSec = Math.min(28800, Math.max(0, Math.floor((now - (state.lastSaved || now)) / 1000)));
+    const elapsedSec = Math.min(14400, Math.max(0, Math.floor((now - (state.lastSaved || now)) / 1000)));
     if (elapsedSec >= 30) {
       const rates = computeRates();
-      const gainW = Math.floor(rates.wisdomPerSec * elapsedSec * 0.5);
-      const gainD = Math.floor(rates.dongPerSec * elapsedSec * 0.5);
-      if (gainW > 0 || gainD > 0) {
+      const vb = getVillageBonuses();
+      const gainW = Math.floor(rates.wisdomPerSec * elapsedSec * 0.35);
+      const gainD = Math.floor(rates.dongPerSec * elapsedSec * 0.35);
+      const gainedMats = [];
+      Object.entries(vb.matPerMin).forEach(([matId, perMin]) => {
+        const qty = Math.floor((perMin / 60) * elapsedSec * 0.35);
+        if (qty > 0) {
+          state.materials[matId] = (state.materials[matId] || 0) + qty;
+          gainedMats.push(`+${qty} ${MATERIALS_MAP[matId]?.name || matId}`);
+        }
+      });
+      if (gainW > 0 || gainD > 0 || gainedMats.length) {
         state.wisdom += gainW;
         state.dong += gainD;
         persist();
         setTimeout(() => {
-          toast(`Dojo offline: +${gainW} ✦ Sabiduría y +${gainD} ₫`);
+          const matTxt = gainedMats.length ? ` · ${gainedMats.slice(0, 2).join(', ')}` : '';
+          toast(`Aldea offline: +${gainW} ✦, +${gainD} ₫${matTxt}`);
         }, 450);
       }
     }
@@ -632,6 +704,19 @@
       if (sk) sk.playKoSequence(gym, phrase, onDone);
       else if (onDone) onDone();
     },
+    playVsIntro(opts) {
+      const sk = getSakuga();
+      if (sk && sk.playVsIntro) sk.playVsIntro(opts);
+      else if (opts && opts.onDone) opts.onDone();
+    },
+    playAttackCinema(opts) {
+      const sk = getSakuga();
+      if (sk && sk.playAttackCinema) sk.playAttackCinema(opts);
+      else {
+        if (opts && opts.onImpact) opts.onImpact();
+        if (opts && opts.onDone) opts.onDone();
+      }
+    },
   };
 
   // ---------------- CINEMATIC ANIME CUT-INS ----------------
@@ -791,6 +876,89 @@
     setTimeout(() => el.remove(), 2600);
   }
 
+  function getCardForgeTier(cardId) {
+    const lvl = Math.max(0, Math.min(4, (state.cardForge && state.cardForge[cardId]) || 0));
+    return (DATA.CARD_FORGE_TIERS && DATA.CARD_FORGE_TIERS[lvl]) || { lvl: 0, id: 'raw', name: 'Sin templar', vi: 'Thẻ Thô', icon: '', color: '#6e5f4d', atkMult: 1.0, coinMult: 1.0, ingotId: null, ingotQty: 0, dong: 0 };
+  }
+
+  function getNextCardForgeTier(cardId) {
+    const cur = getCardForgeTier(cardId);
+    if (!DATA.CARD_FORGE_TIERS || cur.lvl >= DATA.CARD_FORGE_TIERS.length - 1) return null;
+    return DATA.CARD_FORGE_TIERS[cur.lvl + 1];
+  }
+
+  function canForgeCard(cardId) {
+    if (!state.cards[cardId]) return false;
+    const next = getNextCardForgeTier(cardId);
+    if (!next) return false;
+    const haveIngot = next.ingotId ? (state.materials[next.ingotId] || 0) : 0;
+    return haveIngot >= (next.ingotQty || 0) && state.dong >= (next.dong || 0);
+  }
+
+  function getRecipeTier(recipeId) {
+    const tiers = DATA.RECIPE_TIERS || [{ lvl: 1, id: 'copper', name: 'Cobre', icon: '🥉', mult: 1.0, usesNeed: 2, wCost: 90, dCost: 180, eCost: 10, ingotId: 'ingot_copper', ingotQty: 1, postureExtra: 0, coinMult: 1.0 }];
+    const lvl = Math.max(1, Math.min(tiers.length, (state.recipeLevels && state.recipeLevels[recipeId]) || 1));
+    const cur = tiers[lvl - 1];
+    const next = lvl < tiers.length ? tiers[lvl] : null;
+    const xp = (state.recipeXp && state.recipeXp[recipeId]) || 0;
+    return { lvl, cur, next, xp, maxed: !next };
+  }
+
+  function grantRecipeMasteryXp(recipeId) {
+    if (!recipeId) return;
+    if (!state.recipeXp) state.recipeXp = {};
+    state.recipeXp[recipeId] = (state.recipeXp[recipeId] || 0) + 1;
+    const info = getRecipeTier(recipeId);
+    if (info.next && state.recipeXp[recipeId] === info.cur.usesNeed) {
+      const r = RECIPES_MAP[recipeId];
+      toast(`⭐ «${r ? r.vi : recipeId}» lista para subir a ${info.next.name} en Frases`);
+    }
+  }
+
+  function canUpgradeRecipe(recipeId) {
+    if (!state.discoveredRecipes.includes(recipeId)) return false;
+    const info = getRecipeTier(recipeId);
+    if (info.maxed) return false;
+    const c = info.cur;
+    const haveIngot = c.ingotId ? (state.materials[c.ingotId] || 0) : 0;
+    return info.xp >= c.usesNeed && state.wisdom >= c.wCost && state.dong >= c.dCost && state.essence >= c.eCost && haveIngot >= (c.ingotQty || 0);
+  }
+
+  function upgradeRecipeManual(recipeId) {
+    if (!canUpgradeRecipe(recipeId)) return false;
+    const info = getRecipeTier(recipeId);
+    const c = info.cur;
+    state.wisdom -= c.wCost;
+    state.dong -= c.dCost;
+    state.essence -= c.eCost;
+    if (c.ingotId && c.ingotQty) {
+      state.materials[c.ingotId] = Math.max(0, (state.materials[c.ingotId] || 0) - c.ingotQty);
+    }
+    recordQuestProgress('spend', c.dCost);
+    const newLvl = info.lvl + 1;
+    state.recipeLevels[recipeId] = newLvl;
+    const nextTier = info.next;
+    let skinUnlocked = '';
+    if (newLvl >= 4 && !state.gacha.cosmetics.includes('skin_gold_master')) {
+      state.gacha.cosmetics.push('skin_gold_master');
+      skinUnlocked = ' · ¡Skin Oro Maestro desbloqueada!';
+    } else if (newLvl >= 5 && !state.gacha.cosmetics.includes('skin_platinum_master')) {
+      state.gacha.cosmetics.push('skin_platinum_master');
+      skinUnlocked = ' · ¡Skin Platino Imperial desbloqueada!';
+    } else if (newLvl >= 6 && !state.gacha.cosmetics.includes('skin_diamond_master')) {
+      state.gacha.cosmetics.push('skin_diamond_master');
+      skinUnlocked = ' · ¡Skin Diamante Maestro desbloqueada!';
+    }
+    playSfx('gong');
+    FX.confetti(44);
+    FX.speedlines({ cx: 0.5, cy: 0.45, color: '#fff8d6', accent: '#ffd24c', count: 36, dur: 520 });
+    persist();
+    updateHud();
+    const r = RECIPES_MAP[recipeId];
+    toast(`${nextTier.icon} ¡«${r ? r.vi : recipeId}» subió a ${nextTier.name} (×${nextTier.mult})!${skinUnlocked}`);
+    return true;
+  }
+
   function getCardPower(cardId, allowBorrowed = true) {
     const card = CARDS_MAP[cardId];
     if (!card) return 0;
@@ -800,8 +968,9 @@
     }
     const lvl = state.cards[cardId] || 1;
     const star = state.cardStars[cardId] || 1;
-    const starMult = Math.pow(1.32, star - 1);
-    return Math.round(card.basePower * (1 + (lvl - 1) * 0.2) * starMult);
+    const starMult = Math.pow(1.22, star - 1);
+    const ft = getCardForgeTier(cardId);
+    return Math.round(card.basePower * (1 + (lvl - 1) * 0.13) * starMult * ft.atkMult);
   }
 
   function getCardCoinYield(cardId) {
@@ -809,17 +978,26 @@
     const lvl = state.cards[cardId] || 1;
     const star = state.cardStars[cardId] || 1;
     const relicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
-    return Math.round((3 + star * 4 + lvl) * relicMult);
+    const vb = getVillageBonuses();
+    const ft = getCardForgeTier(cardId);
+    return Math.max(2, Math.round((1 + star * 1.6 + lvl * 0.45) * relicMult * vb.cardCoinMult * ft.coinMult));
   }
 
   function getMergeCost(cardId) {
     const card = CARDS_MAP[cardId];
     const star = state.cardStars[cardId] || 1;
+    let ingotId = null;
+    let ingotQty = 0;
+    if (star === 2) { ingotId = 'ingot_copper'; ingotQty = 1; }
+    else if (star === 3) { ingotId = 'ingot_silver'; ingotQty = 1; }
+    else if (star === 4) { ingotId = 'ingot_gold'; ingotQty = 1; }
     return {
       star,
       maxed: star >= 5,
-      copiesNeeded: star * 2,
-      dongCost: 60 * star * card.tier,
+      copiesNeeded: star * 3,
+      dongCost: 110 * star * card.tier,
+      ingotId,
+      ingotQty,
     };
   }
 
@@ -828,14 +1006,15 @@
     const mc = getMergeCost(cardId);
     if (mc.maxed) return false;
     const copies = state.cardCopies[cardId] || 0;
-    return copies >= mc.copiesNeeded && state.dong >= mc.dongCost;
+    const haveIngot = mc.ingotId ? (state.materials[mc.ingotId] || 0) : 0;
+    return copies >= mc.copiesNeeded && state.dong >= mc.dongCost && haveIngot >= mc.ingotQty;
   }
 
   function getRelicCost(relic) {
     const lvl = state.relics[relic.id] || 0;
     return {
-      dong: Math.round(relic.baseDong * Math.pow(1.75, lvl)),
-      essence: Math.round(relic.baseEss * Math.pow(1.6, lvl)),
+      dong: Math.round(relic.baseDong * Math.pow(1.9, lvl)),
+      essence: Math.round(relic.baseEss * Math.pow(1.75, lvl)),
     };
   }
 
@@ -869,8 +1048,8 @@
   function getCardUpgradeCost(cardId) {
     const lvl = state.cards[cardId] || 1;
     return {
-      wisdom: Math.round(30 * Math.pow(1.45, lvl - 1)),
-      essence: Math.round(4 + (lvl - 1) * 3),
+      wisdom: Math.round(50 * Math.pow(1.62, lvl - 1)),
+      essence: Math.round(6 + (lvl - 1) * 5),
     };
   }
 
@@ -1013,6 +1192,8 @@
   let feverExpiresAt = 0;
   let feverTimer = null;
   let dojoQuiz = null;
+  let dojoSubTab = 'map';
+  let selectedBuildingId = 'scrolls';
   let battle = null; // Active battle state object
   let battleTickId = null;
   let battleMounted = false;
@@ -1191,24 +1372,44 @@
 
       ${unlocked ? `
         <div style="margin-top:10px;padding-top:10px;border-top:1px solid #d8c6a2;display:flex;flex-direction:column;gap:8px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <div>
-              <div style="font-size:12px;font-weight:800">Rango ${'★'.repeat(star)} (${star}/5) · ${mc.maxed ? '¡Máximo!' : `${copies}/${mc.copiesNeeded} copias`}</div>
-              <div style="font-size:11px;color:#6e5f4d">${mc.maxed ? `Rinde +${getCardCoinYield(cardId)} ₫ por golpe` : `Fusionar: ${mc.copiesNeeded} cop. + ${mc.dongCost} ₫ (×1.32 ⚔ y +₫)`}</div>
-            </div>
-            <button type="button" class="btn ${canMerge ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-merge-card" ${canMerge ? '' : 'disabled'}>
-              ${mc.maxed ? 'MAX' : '⚡ Fusionar'}
-            </button>
-          </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-            <div>
-              <div style="font-size:12px;font-weight:800">Nivel ${lvl}/10 · ⚔ ${getCardPower(cardId)} · +${getCardCoinYield(cardId)}₫</div>
-              <div style="font-size:11px;color:#6e5f4d">${lvl >= 10 ? '¡Nivel máximo!' : `Mejorar: ${upgCost.wisdom} ✦ + ${upgCost.essence} ◈`}</div>
-            </div>
-            <button type="button" class="btn btn-gold btn-sm" id="btn-upgrade-card" ${canUpgrade ? '' : 'disabled'}>
-              ${lvl >= 10 ? 'Máx.' : 'Subir Nivel'}
-            </button>
-          </div>
+          ${(() => {
+            const ft = getCardForgeTier(cardId);
+            const nextFt = getNextCardForgeTier(cardId);
+            const canForge = canForgeCard(cardId);
+            const ingObj = nextFt && nextFt.ingotId ? MATERIALS_MAP[nextFt.ingotId] : null;
+            const haveIng = nextFt && nextFt.ingotId ? (state.materials[nextFt.ingotId] || 0) : 0;
+            const mergeIngObj = mc.ingotId ? MATERIALS_MAP[mc.ingotId] : null;
+            const mergeHaveIng = mc.ingotId ? (state.materials[mc.ingotId] || 0) : 0;
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <div>
+                  <div style="font-size:12px;font-weight:800">Rango ${'★'.repeat(star)} (${star}/5) · ${mc.maxed ? '¡Máximo!' : `${copies}/${mc.copiesNeeded} copias`}</div>
+                  <div style="font-size:11px;color:#4f3e2d">${mc.maxed ? `Rinde +${getCardCoinYield(cardId)} ₫ por golpe` : `Fusionar: ${mc.copiesNeeded} cop. + ${mc.dongCost} ₫${mergeIngObj ? ` + ${mc.ingotQty} ${mergeIngObj.name} (${mergeHaveIng}/${mc.ingotQty})` : ''} (×1.22 ⚔)`}</div>
+                </div>
+                <button type="button" class="btn ${canMerge ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-merge-card" ${canMerge ? '' : 'disabled'}>
+                  ${mc.maxed ? 'MAX' : '⚡ Fusionar'}
+                </button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                <div>
+                  <div style="font-size:12px;font-weight:800">Nivel ${lvl}/10 · ⚔ ${getCardPower(cardId)} · +${getCardCoinYield(cardId)}₫</div>
+                  <div style="font-size:11px;color:#4f3e2d">${lvl >= 10 ? '¡Nivel máximo!' : `Mejorar: ${upgCost.wisdom} ✦ + ${upgCost.essence} ◈`}</div>
+                </div>
+                <button type="button" class="btn btn-gold btn-sm" id="btn-upgrade-card" ${canUpgrade ? '' : 'disabled'}>
+                  ${lvl >= 10 ? 'Máx.' : 'Subir Nivel'}
+                </button>
+              </div>
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px dashed #d3be96">
+                <div>
+                  <div style="font-size:12px;font-weight:800">${ft.icon ? `${ft.icon} ` : '🔥 '}${esc(ft.name)} <span style="font-size:10px;color:#6e5235">(${esc(ft.vi)})</span></div>
+                  <div style="font-size:11px;color:#4f3e2d">${nextFt ? `Siguiente: ${esc(nextFt.name)} (${Math.round((nextFt.atkMult - 1) * 100)}% ⚔ / +${Math.round((nextFt.coinMult - 1) * 100)}% ₫) · ${nextFt.ingotQty} ${ingObj ? ingObj.name : ''} (${haveIng}/${nextFt.ingotQty}) + ${nextFt.dong} ₫` : '¡Templado Diamante máximo!'}</div>
+                </div>
+                <button type="button" class="btn ${canForge ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-forge-card" ${canForge ? '' : 'disabled'}>
+                  ${nextFt ? '🔥 Templar' : 'MAX'}
+                </button>
+              </div>
+            `;
+          })()}
         </div>
       ` : `<div class="chip chip-danger" style="margin-top:8px">🔒 Prestada (55% daño) en batalla · Obtén la tuya ganando gimnasios o Sobres T${card.tier}</div>`}
     `);
@@ -1237,12 +1438,38 @@
         const oldYield = getCardCoinYield(cardId);
         state.cardCopies[cardId] = (state.cardCopies[cardId] || 0) - mc.copiesNeeded;
         state.dong -= mc.dongCost;
+        if (mc.ingotId && mc.ingotQty) {
+          state.materials[mc.ingotId] = Math.max(0, (state.materials[mc.ingotId] || 0) - mc.ingotQty);
+        }
         recordQuestProgress('spend', mc.dongCost);
         state.cardStars[cardId] = star + 1;
         state.stats.mergesDone = (state.stats.mergesDone || 0) + 1;
         persist();
         updateHud();
         showMergeCeremony(cardId, oldPwr, getCardPower(cardId), oldYield, getCardCoinYield(cardId), star + 1);
+      };
+    }
+
+    const forgeBtn = document.getElementById('btn-forge-card');
+    if (forgeBtn) {
+      forgeBtn.onclick = () => {
+        if (!canForgeCard(cardId)) return;
+        const nextFt = getNextCardForgeTier(cardId);
+        if (!nextFt) return;
+        if (nextFt.ingotId && nextFt.ingotQty) {
+          state.materials[nextFt.ingotId] = Math.max(0, (state.materials[nextFt.ingotId] || 0) - nextFt.ingotQty);
+        }
+        state.dong -= nextFt.dong;
+        recordQuestProgress('spend', nextFt.dong);
+        if (!state.cardForge) state.cardForge = {};
+        state.cardForge[cardId] = nextFt.lvl;
+        playSfx('gong');
+        FX.confetti(34);
+        persist();
+        updateHud();
+        toast(`${nextFt.icon} ¡«${card.vi}» templada a ${nextFt.name}!`);
+        showCardModal(cardId);
+        if (currentTab === 'deck') render();
       };
     }
 
@@ -1359,6 +1586,8 @@
     const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult);
     const pMax = gym.postureMax || (gym.shield ? 5 : 3);
 
+    const rematchMult = isEndless ? 0.92 : (1 + Math.max(0, state.badges.length - gym.order) * 0.10);
+    const enemyMaxHp = Math.round(gym.hp * rematchMult);
     battle = {
       mode: isEndless ? 'endless' : 'gym',
       wave: isEndless ? 1 : 0,
@@ -1366,11 +1595,13 @@
       choosingBlessing: false,
       blessingChoices: [],
       gymId: gym.id,
-      enemyHp: isEndless ? Math.round(gym.hp * 0.92) : gym.hp,
-      enemyMaxHp: isEndless ? Math.round(gym.hp * 0.92) : gym.hp,
+      enemyHp: enemyMaxHp,
+      enemyMaxHp,
       playerHp: playerMaxHp,
       playerMaxHp,
       phase: 'player', // 'player' | 'clash' | 'ko_seq'
+      vsIntroOpen: true,
+      cinemaOpen: false,
       energy: 3,
       maxEnergy: 5,
       turnEnergyStart: 3,
@@ -1450,17 +1681,29 @@
     }
 
     currentTab = 'battle';
-    showVsCutin(gym, isEndless ? 'Torneo del Dragón · Oleada 1' : `${gym.title} · ${gym.city}`);
-    playNeuralAudio(gym.introAudio, 1.0, null, '');
     dealTacticalTurn(true);
     render();
     startBattleTicker();
-    const introTimer = setTimeout(() => {
-      if (battle && !battle.finished && gym.introSpeech) {
-        showBossSpeech(gym.introSpeech, { stepMs: 320, holdMs: 2200 });
-      }
-    }, 700);
-    battle.speechWordTimers.push(introTimer);
+    playSfx('taiko');
+    haptic([20, 30, 40]);
+    playNeuralAudio(gym.introAudio, 1.0, null, '');
+    const heroIntro = getEquippedHero();
+    const introSpeechMode = getSpeechMode(gym);
+    FX.playVsIntro({
+      gym,
+      hero: heroIntro,
+      tokens: gym.introSpeech || [],
+      speechMode: introSpeechMode,
+      onReplayAudio: () => playNeuralAudio(gym.introAudio, 1.0, null, ''),
+      onDone: () => {
+        if (!battle) return;
+        battle.vsIntroOpen = false;
+        battle.pauseUntil = Date.now() + 2600;
+        if (gym.introSpeech && !battle.finished) {
+          showBossSpeech(gym.introSpeech, { stepMs: 250, holdMs: 1800 });
+        }
+      },
+    });
   }
 
   function startEndlessBattle() {
@@ -1495,6 +1738,7 @@
     battle.clash = null;
     battle.clashFeedback = null;
     battle.busyAction = false;
+    battle.vsIntroOpen = true;
     const heal = Math.round(battle.playerMaxHp * 0.25);
     battle.playerHp = Math.min(battle.playerMaxHp, battle.playerHp + heal);
     battle.focus = Math.min(battle.maxFocus, battle.focus + 1);
@@ -1509,19 +1753,25 @@
       const spr = arenaBox.querySelector('.enemy-sprite-wrap img');
       if (spr) spr.src = nextGym.portrait;
     }
-    showVsCutin(nextGym, `Torneo del Dragón · Oleada ${battle.wave}`);
-    playNeuralAudio(nextGym.introAudio, 1.0, null, '');
     toast(`🌊 ¡Oleada ${battle.wave}! (+${heal} HP)`);
     battle.turn += 1;
     dealTacticalTurn(true);
     persist();
     patchBattleUI();
-    const introTimer = setTimeout(() => {
-      if (battle && !battle.finished && nextGym.introSpeech) {
-        showBossSpeech(nextGym.introSpeech, { stepMs: 280, holdMs: 1850 });
-      }
-    }, 700);
-    battle.speechWordTimers.push(introTimer);
+    playSfx('taiko');
+    playNeuralAudio(nextGym.introAudio, 1.0, null, '');
+    FX.playVsIntro({
+      gym: nextGym,
+      hero: getEquippedHero(),
+      tokens: nextGym.introSpeech || [],
+      speechMode: getSpeechMode(nextGym),
+      onReplayAudio: () => playNeuralAudio(nextGym.introAudio, 1.0, null, ''),
+      onDone: () => {
+        if (!battle) return;
+        battle.vsIntroOpen = false;
+        battle.pauseUntil = Date.now() + 2600;
+      },
+    });
   }
 
   function clearBossSpeech() {
@@ -1818,27 +2068,39 @@
     battle.overdrive = 0;
     battle.dragonTurns = 2;
     battle.busyAction = true;
+    battle.cinemaOpen = true;
     state.stats.dragonUnleashed = (state.stats.dragonUnleashed || 0) + 1;
     persist();
 
     // Pick strongest discovered recipe (or fallback starter recipe)
     const discovered = state.discoveredRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean).sort((a, b) => b.cards.length - a.cards.length || b.powerMult - a.powerMult);
     const sig = discovered[0] || RECIPES_MAP.xin_chao_ban || DATA.RECIPES[0];
+    const sigTier = getRecipeTier(sig.id);
     battle.lastWinningPhrase = sig.vi;
 
-    showSlashCutin('dragon', sig.vi.toUpperCase(), '🐉 ALIENTO DEL DRAGÓN · ×1.5 daño y ×2 ₫ (2T)', getEquippedHero().portrait);
+    playSfx('gong');
     playNeuralAudio(sig.audio, 1.0, null, sig.vi);
-    animateSpriteLunge('player-sprite', true);
     const tones = sig.cards.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
-    const dmg = Math.round((58 + gym.order * 18) * (battle.breakStunned ? 1.5 : 1.0));
+    const dmg = Math.round((58 + gym.order * 18) * sigTier.cur.mult * (battle.breakStunned ? 1.5 : 1.0));
+    const speechMode = getSpeechMode(gym);
 
-    FX.launchToneAttack(tones, true, {
-      cascade: true,
-      foil: true,
-      onStep: (t) => playToneAttackSfx(t),
+    FX.playAttackCinema({
+      hero: getEquippedHero(),
+      gym,
+      cards: sig.cards.map((id) => CARDS_MAP[id]).filter(Boolean),
+      viText: sig.vi,
+      esText: speechMode === 'none' ? '' : sig.spoken,
+      phonText: speechMode === 'none' ? '' : sig.phonetic,
+      dmgText: `-${dmg}!`,
+      badgeText: '🐉 ALIENTO DEL DRAGÓN',
+      toneWeapon: 'OVERDRIVE · ×1.5 daño y ×2 ₫ (2T)',
+      toneColor: '#ffd24c',
+      recipeTierId: sigTier.cur.id,
+      enemyReplyTokens: [{ vi: 'Mạnh quá!', es: '¡qué poder!' }],
+      speechMode,
+      isCrit: true,
       onImpact: () => {
         if (!battle || battle.finished) return;
-        battle.busyAction = false;
         battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
         battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
         battle.posture = Math.max(0, battle.posture - 3);
@@ -1846,14 +2108,17 @@
         FX.burstArena(true, ['#ffd24c', '#38e6b4', '#fff6d9'], 26);
         FX.confetti(28);
         triggerFx(`-${dmg}!`, 'fusion', 'fusion', '🐉 ¡DRAGÓN!', 'fusion', '+2T AURA');
-        rewardHitCoins(sig.cards, 1.5);
+        rewardHitCoins(sig.cards, 1.5 * (sigTier.cur.coinMult || 1));
         logTurnEntry({ vi: sig.vi, es: sig.spoken, audio: sig.audio, tone: tones[0], missed: false });
         if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
           triggerPostureBreak(gym);
         }
-        if (!checkVictory(gym)) {
-          patchBattleUI();
-        }
+      },
+      onDone: () => {
+        if (!battle) return;
+        battle.busyAction = false;
+        battle.cinemaOpen = false;
+        if (!checkVictory(gym)) patchBattleUI();
       },
     });
     patchBattleUI();
@@ -1960,38 +2225,50 @@
         toast(`¡Nueva frase descubierta: ${exact.vi}! (+35 ✦)`);
       }
 
+      const vbAtk = getVillageBonuses();
+      const rt = getRecipeTier(exact.id);
       const isMissionHit = battle.mission && battle.mission.kind === 'recipe' && battle.mission.recipe && battle.mission.recipe.id === exact.id;
       const missionMult = isMissionHit ? 1.75 : 1.3;
       let baseSum = 0;
-      let hasFoil = false;
       playedIds.forEach((id) => {
         baseSum += getCardPower(id, true);
-        if ((state.cardStars[id] || 1) >= 2) hasFoil = true;
       });
-      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
-      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0);
+      const dmg = Math.round((baseSum * 0.44 + rates.atkBonus) * exact.powerMult * rt.cur.mult * vbAtk.fusionDmgMult * missionMult * resonanceMult * amuletMult * endFusMult * hbAtk.atkMult * hbAtk.fusionMult * (hasWeak ? 1.25 : 1.0) * favMult * breakMult * dragonMult * chiliMult);
+      const postureDmg = exact.cards.length + (isMissionHit ? 1 : 0) + (rt.cur.postureExtra || 0);
       const tones = playedIds.flatMap((id) => (CARDS_MAP[id] ? CARDS_MAP[id].tones : ['ngang'])).slice(0, 4);
+      const mainToneInfo = DATA.TONES[tones[0] || 'ngang'] || { name: 'Ngang', glowColor: '#ffd24c' };
+      const speechMode = getSpeechMode(gym);
 
       battle.busyAction = true;
+      battle.cinemaOpen = true;
       battle.lastWinningPhrase = exact.vi;
       playedIds.forEach((id) => (CARDS_MAP[id].tones || []).forEach((t) => battle.tonesUsedInExchange.push(t)));
       if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
-      animateSpriteLunge('player-sprite', true);
+      playToneAttackSfx(tones[0] || 'ngang');
       playNeuralAudio(exact.audio, 1.0, null, exact.vi);
-      if (isMissionHit) {
-        showSlashCutin('mission', exact.vi.toUpperCase(), `¡CRÍTICO DE FRASE ×${missionMult}!`);
-      }
       haptic(isMissionHit ? [25, 20, 45] : 22);
-      pauseAtbBrief(2200);
+      pauseAtbBrief(2400);
       patchBattleUI();
 
-      FX.launchToneAttack(tones, true, {
-        cascade: true,
-        foil: hasFoil || isMissionHit,
-        onStep: (t) => playToneAttackSfx(t),
+      let fusionOneMoreMsg = '';
+      let fusionHitCoins = 0;
+      FX.playAttackCinema({
+        hero: getEquippedHero(),
+        gym,
+        cards: playedIds.map((id) => CARDS_MAP[id]).filter(Boolean),
+        viText: exact.vi,
+        esText: speechMode === 'none' ? '' : exact.spoken,
+        phonText: speechMode === 'none' ? '' : exact.phonetic,
+        dmgText: `-${dmg}!`,
+        badgeText: isMissionHit ? `¡CRÍTICO ${rt.cur.name.toUpperCase()}!` : `${rt.cur.icon} ${rt.cur.name.toUpperCase()} · FUSIÓN`,
+        toneWeapon: resonanceTone ? `RESONANCIA ${DATA.TONES[resonanceTone].name.toUpperCase()} ×1.25` : `×${(exact.powerMult * rt.cur.mult).toFixed(2)}`,
+        toneColor: isMissionHit ? '#ffd24c' : (mainToneInfo.glowColor || '#38e6b4'),
+        recipeTierId: rt.cur.id,
+        enemyReplyTokens: [{ vi: 'Câu hay!', es: '¡buena frase!' }],
+        speechMode,
+        isCrit: isMissionHit || !!resonanceTone,
         onImpact: () => {
           if (!battle || battle.finished) return;
-          battle.busyAction = false;
           battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
           battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
           battle.posture = Math.max(0, battle.posture - postureDmg);
@@ -2003,32 +2280,35 @@
           recordQuestProgress('fusion', 1);
           state.stats.correctHits += 1;
           battle.chiliActive = false;
+          grantRecipeMasteryXp(exact.id);
 
-          let oneMoreMsg = '';
           if ((isMissionHit || hasWeak) && !battle.oneMoreUsed) {
             battle.oneMoreUsed = true;
             battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
-            oneMoreMsg = ' · ⚡¡1 MORE!';
-            FX.speedlines({ cx: 0.78, cy: 0.28, color: '#fff8d6', accent: '#ffd24c', count: 32, dur: 320 });
+            fusionOneMoreMsg = ' · ⚡¡1 MORE!';
           }
 
           animateSpriteHit('enemy-sprite', false);
           FX.burstArena(true, resonanceTone ? ['#ff4da0', '#ffd24c', '#38e6b4'] : ['#ffd24c', '#38e6b4', '#fff6d9'], 24);
-          const hitCoins = rewardHitCoins(playedIds, isMissionHit ? 1.45 : 1.15);
+          fusionHitCoins = rewardHitCoins(playedIds, (isMissionHit ? 1.45 : 1.15) * (rt.cur.coinMult || 1));
           chargeOverdrive(isMissionHit ? 38 : 28);
           const banner = isMissionHit ? '¡CRÍTICO FRASE!' : resonanceTone ? `✨ RES. ${DATA.TONES[resonanceTone].name.toUpperCase()}` : '¡FUSIÓN LIBRE!';
-          triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${oneMoreMsg}`, 'fusion', hitCoins > 0 ? `+${hitCoins} ₫` : null);
+          triggerFx(`-${dmg}!`, 'fusion', 'fusion', `${banner}${fusionOneMoreMsg}`, 'fusion', fusionHitCoins > 0 ? `+${fusionHitCoins} ₫` : null);
           showBossSpeech([{ vi: 'Câu hay!', es: '¡buena frase!' }], { stepMs: 200, holdMs: 1200 });
           logTurnEntry({ vi: exact.vi, es: exact.spoken, audio: exact.audio, tone: tones[0], missed: false });
 
           if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
             triggerPostureBreak(gym);
           }
-
+        },
+        onDone: () => {
+          if (!battle) return;
+          battle.busyAction = false;
+          battle.cinemaOpen = false;
           if (checkVictory(gym)) return;
           if (isNewPhrase) toast(`📘 Guardada: ${exact.vi}`);
           if (battle.energy <= 0) {
-            setTimeout(() => endPlayerAssault(), 640);
+            setTimeout(() => endPlayerAssault(), 520);
           } else {
             patchBattleUI();
           }
@@ -2060,25 +2340,39 @@
       * (isShielded ? 0.38 : 1.0)
     ));
     const postureDmg = isShielded ? 0 : (isMissionHit || hasWeak ? 2 : 1);
-    const hasFoil = (state.cardStars[cid] || 1) >= 2;
+    const mainTone = (card.tones && card.tones[0]) || 'ngang';
+    const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
+    const cardForge = getCardForgeTier(cid);
+    const speechMode = getSpeechMode(gym);
 
     battle.busyAction = true;
+    battle.cinemaOpen = true;
     battle.lastWinningPhrase = card.vi;
     (card.tones || []).forEach((t) => battle.tonesUsedInExchange.push(t));
     if (resonanceTone) state.stats.toneResonances = (state.stats.toneResonances || 0) + 1;
-    animateSpriteLunge('player-sprite', true);
+    playToneAttackSfx(mainTone);
     playNeuralAudio(card.audio, 1.0, null, card.vi);
     haptic(isMissionHit || hasWeak ? [18, 16, 30] : 14);
-    pauseAtbBrief(1700);
+    pauseAtbBrief(1900);
     patchBattleUI();
 
-    FX.launchToneAttack(card.tones || ['ngang'], true, {
-      foil: hasFoil,
-      cascade: (card.tones || []).length > 1,
-      onStep: (t) => playToneAttackSfx(t),
+    FX.playAttackCinema({
+      hero: getEquippedHero(),
+      gym,
+      cards: [card],
+      viText: card.vi,
+      esText: speechMode === 'none' ? '' : card.spoken,
+      phonText: speechMode === 'none' ? '' : card.phonetic,
+      dmgText: isShielded ? `🛡 -${dmg}` : `-${dmg}!`,
+      badgeText: isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : hasWeak ? '¡DÉBIL ×1.3!' : (DATA.TYPES[card.type]?.name || 'ATAQUE').toUpperCase(),
+      toneWeapon: `TONO ${(DATA.TONES[mainTone]?.name || 'NGANG').toUpperCase()}`,
+      toneColor,
+      recipeTierId: cardForge.lvl > 0 ? cardForge.id : 'copper',
+      enemyReplyTokens: isShielded ? [{ vi: 'Chưa đủ!', es: '¡no basta!' }] : [{ vi: 'Ái!', es: '¡ay!' }],
+      speechMode,
+      isCrit: isMissionHit || hasWeak,
       onImpact: () => {
         if (!battle || battle.finished) return;
-        battle.busyAction = false;
         battle.prevEnemyPct = Math.round((battle.enemyHp / battle.enemyMaxHp) * 100);
         battle.enemyHp = Math.max(0, battle.enemyHp - dmg);
         battle.posture = Math.max(0, battle.posture - postureDmg);
@@ -2093,12 +2387,9 @@
           battle.oneMoreUsed = true;
           battle.energy = Math.min(battle.maxEnergy + (battle.endlessBlessings.extraEnergy || 0), battle.energy + 1);
           oneMoreMsg = ' · ⚡¡1 MORE!';
-          FX.speedlines({ cx: 0.78, cy: 0.28, color: '#a8fff0', accent: '#00f5d4', count: 28, dur: 280 });
         }
 
         animateSpriteHit('enemy-sprite', false);
-        const mainTone = (card.tones && card.tones[0]) || 'ngang';
-        const toneColor = (DATA.TONES[mainTone] && DATA.TONES[mainTone].glowColor) || '#38e6b4';
         FX.burstArena(true, [toneColor, '#fff6d9'], isShielded ? 10 : 18);
         const hitCoins = rewardHitCoins([cid], isMissionHit ? 1.35 : 1.0);
         chargeOverdrive(isMissionHit ? 26 : 18);
@@ -2109,10 +2400,14 @@
         if (battle.posture <= 0 && !battle.breakStunned && battle.enemyHp > 0) {
           triggerPostureBreak(gym);
         }
-
+      },
+      onDone: () => {
+        if (!battle) return;
+        battle.busyAction = false;
+        battle.cinemaOpen = false;
         if (checkVictory(gym)) return;
         if (battle.energy <= 0) {
-          setTimeout(() => endPlayerAssault(), 560);
+          setTimeout(() => endPlayerAssault(), 480);
         } else {
           patchBattleUI();
         }
@@ -2212,7 +2507,7 @@
     const totalSteps = isSpecial ? 2 : 1;
     if (isSpecial) battle.bossCharge = 0;
 
-    const baseSec = (gym.clashSec || 3.6) + (getHeroBonuses().clashAddSec || 0) + (battle.mode === 'endless' ? (battle.endlessBlessings.clashAddSec || 0) : 0);
+    const baseSec = (gym.clashSec || 3.6) + (getHeroBonuses().clashAddSec || 0) + (getVillageBonuses().clashBonusSec || 0) + (battle.mode === 'endless' ? (battle.endlessBlessings.clashAddSec || 0) : 0);
     const diffAdd = state.difficulty === 'aprendiz' ? 0.85 : state.difficulty === 'maestro' ? -0.55 : 0;
     const guardAdd = battle.guardActive ? 1.0 : 0;
     const durMs = Math.max(2400, Math.round((baseSec + diffAdd + guardAdd) * 1000));
@@ -2389,7 +2684,7 @@
     stopBattleTicker();
     lastAtbTickStep = -1;
     battleTickId = setInterval(() => {
-      if (!battle || battle.finished || battle.choosingBlessing || battle.phase === 'ko_seq' || currentTab !== 'battle') return;
+      if (!battle || battle.finished || battle.choosingBlessing || battle.phase === 'ko_seq' || battle.vsIntroOpen || battle.cinemaOpen || currentTab !== 'battle') return;
       if (typeof document !== 'undefined' && document.hidden) return;
       const modalOpen = !document.getElementById('modal-root')?.classList.contains('hidden');
       const cutinOpen = !document.getElementById('cutin-root')?.classList.contains('hidden');
@@ -2463,6 +2758,25 @@
     return { cardId, vi: CARDS_MAP[cardId].vi, isNew };
   }
 
+  function grantBattleMaterials(gymOrder) {
+    const vb = getVillageBonuses();
+    const pool = gymOrder <= 2
+      ? ['bamboo', 'coffee_bean', 'copper_ore']
+      : gymOrder <= 4
+        ? ['copper_ore', 'silver_ore', 'bamboo']
+        : ['silver_ore', 'jade_shard', 'copper_ore'];
+    const gained = {};
+    const rolls = gymOrder >= 5 ? 3 : 2;
+    for (let i = 0; i < rolls; i++) {
+      const mId = pool[Math.floor(Math.random() * pool.length)];
+      let qty = 1 + (Math.random() < 0.45 ? 1 : 0);
+      if (Math.random() < vb.doubleDropChance) qty *= 2;
+      gained[mId] = (gained[mId] || 0) + qty;
+      state.materials[mId] = (state.materials[mId] || 0) + qty;
+    }
+    return Object.entries(gained).map(([id, qty]) => ({ id, qty }));
+  }
+
   function checkVictory(gym) {
     if (gym.phase2 && !battle.phase2Active && battle.enemyHp <= Math.round(battle.enemyMaxHp * 0.5) && battle.enemyHp > 0) {
       battle.phase2Active = true;
@@ -2508,6 +2822,7 @@
 
         const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
         const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
+        const vb = getVillageBonuses();
         const firstTime = !state.badges.includes(gym.id);
         const hpRatio = battle.playerHp / battle.playerMaxHp;
         let stars = 1;
@@ -2525,8 +2840,8 @@
         else if (hpRatio >= 0.3) rank = 'B';
         battle.duelRank = rank;
 
-        const mult = (firstTime ? 1.0 : 0.65) * diff.rewardMult;
-        const w = Math.round(gym.rewardWisdom * mult);
+        const mult = (firstTime ? 1.2 : 0.55) * diff.rewardMult;
+        const w = Math.round(gym.rewardWisdom * mult * vb.wisdomBattleMult);
         const d = Math.round(gym.rewardDong * mult * coinRelicMult);
         const e = Math.round(gym.rewardEssence * mult);
         state.wisdom += w;
@@ -2535,13 +2850,14 @@
         if (firstTime) state.badges.push(gym.id);
 
         const dropPool = (gym.dropPool && gym.dropPool.length ? gym.dropPool : gym.allowedCards).filter((id) => CARDS_MAP[id]);
-        const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0);
+        const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0) + (Math.random() < vb.doubleDropChance ? 1 : 0);
         const drops = [];
         for (let i = 0; i < dropCount; i++) {
           drops.push(grantCardDrop(dropPool[Math.floor(Math.random() * dropPool.length)]));
         }
+        const matDrops = grantBattleMaterials(gym.order || 1);
         battle.drops = drops;
-        battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars, rank };
+        battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars, rank, materials: matDrops };
         playSfx('victoryFanfare');
         setTimeout(() => playSfx('starPop'), 180);
         if (stars >= 2) setTimeout(() => playSfx('starPop'), 360);
@@ -2575,7 +2891,8 @@
   function chargeOverdrive(amount) {
     if (battle.dragonTurns > 0 || battle.overdriveReady) return;
     const odMult = battle.mode === 'endless' ? (battle.endlessBlessings.odMult || 1) : 1;
-    battle.overdrive = Math.min(100, battle.overdrive + Math.round(amount * odMult * (getHeroBonuses().odMult || 1)));
+    const vb = getVillageBonuses();
+    battle.overdrive = Math.min(100, battle.overdrive + Math.round(amount * odMult * vb.odChargeMult * (getHeroBonuses().odMult || 1)));
     if (battle.overdrive >= 100) {
       battle.overdriveReady = true;
       playSfx('fusionReady');
@@ -3145,7 +3462,7 @@
         const qty = state.items[it.id] || 0;
         const armed = it.id === 'chili' && battle.chiliActive;
         return `<button type="button" class="item-chip ${armed ? 'armed' : ''}" data-use-item="${esc(it.id)}" title="${esc(it.name)}: ${esc(it.desc)}" ${qty <= 0 && !armed ? 'disabled' : ''}>
-          <span>${it.icon}</span><span>${armed ? 'ON' : `×${qty}`}</span>
+          <img class="item-art-ico" src="${esc(it.img)}" alt="${esc(it.name)}" /><span>${armed ? 'ON' : `×${qty}`}</span>
         </button>`;
       }).join('')}
     </div>`;
@@ -3218,6 +3535,8 @@
     if (battle.finished === 'win') {
       const rw = battle.winRewards;
       const drops = battle.drops || [];
+      const matDrops = rw.materials || [];
+      const chestReady = (state.chestCharge || 0) >= 3;
       promptSlot.innerHTML = '';
       traySlot.innerHTML = '';
       handSlot.innerHTML = `<div class="feedback-card ok" style="text-align:center;padding:12px">
@@ -3229,13 +3548,24 @@
         </div>
         <h3 style="margin:2px 0;font-family:var(--font-display);font-size:18px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
         <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`}</p>
-        <div style="display:flex;justify-content:center;gap:5px;margin-bottom:6px;flex-wrap:wrap">
+        <div class="reward-pop-row" style="display:flex;justify-content:center;gap:5px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">+${rw.w} ✦</span>
           <span class="chip chip-jade">+${rw.d} ₫</span>
           <span class="chip">+${rw.e} ◈</span>
+          ${matDrops.map((md) => {
+            const m = MATERIALS_MAP[md.id];
+            return m ? `<span class="chip mat-drop-chip"><img src="${esc(m.img)}" alt="" />+${md.qty}</span>` : '';
+          }).join('')}
         </div>
-        ${battle.firstTimeWin && !battle.chestOpened ? '<button type="button" class="chest-btn" id="btn-first-chest">🎁 Abrir Cofre 1.ª Victoria</button>' : ''}
-        ${drops.length ? `<div class="drop-list">${drops.map((dr) => `<span class="chip ${dr.isNew ? 'chip-gold' : 'chip-jade'}">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}</div>` : ''}
+        ${battle.firstTimeWin && !battle.chestOpened ? '<button type="button" class="chest-btn" id="btn-first-chest"><img class="chest-art-ico" src="assets/images/items/battle_chest.webp" alt="" /> Abrir Cofre 1.ª Victoria</button>' : ''}
+        ${chestReady ? '<button type="button" class="chest-btn battle-chest-btn" id="btn-battle-chest3"><img class="chest-art-ico" src="assets/images/items/battle_chest.webp" alt="" /> Abrir Cofre Batalla (3/3)</button>' : ''}
+        ${drops.length ? `<div class="drop-mini-row">${drops.map((dr) => {
+          const dc = CARDS_MAP[dr.cardId];
+          return `<button type="button" class="drop-card-mini ${dr.isNew ? 'is-new' : ''}" data-drop-audio="${esc(dc?.audio || '')}" data-drop-vi="${esc(dr.vi)}">
+            <img src="assets/images/cards/${esc(dr.cardId)}.webp" alt="${esc(dr.vi)}" />
+            <span>${dr.isNew ? '★' : '+1'} ${esc(dr.vi)}</span>
+          </button>`;
+        }).join('')}</div>` : ''}
         ${keyHitsHtml}
         <div style="display:flex;gap:6px;justify-content:center;margin-top:8px">
           <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">Mapa</button>
@@ -3244,19 +3574,50 @@
         </div>
       </div>`;
       bindKeyHits();
+      handSlot.querySelectorAll('[data-drop-audio]').forEach((btn) => {
+        btn.onclick = () => {
+          if (btn.dataset.dropAudio) playNeuralAudio(btn.dataset.dropAudio, 1.0, btn, btn.dataset.dropVi);
+        };
+      });
       const chestBtn = document.getElementById('btn-first-chest');
       if (chestBtn) {
         chestBtn.onclick = () => {
           battle.chestOpened = true;
-          state.dong += 90;
-          state.essence += 15;
+          state.dong += 140;
+          state.essence += 18;
           state.items.freeze = (state.items.freeze || 0) + 1;
-          FX.confetti(52);
+          state.materials.copper_ore = (state.materials.copper_ore || 0) + 3;
+          FX.confetti(56);
+          FX.speedlines({ cx: 0.5, cy: 0.5, color: '#fff8d6', accent: '#ffd24c', count: 38, dur: 480 });
           FX.flyCoinsFrom(chestBtn, 7);
-          playSfx('coinCascade');
+          playSfx('gong');
           persist();
           updateHud();
-          toast('🎁 Cofre: +90 ₫, +15 ◈ y +1 Hielo 🧊');
+          toast('🎁 Cofre: +140 ₫, +18 ◈, +1 Hielo y +3 Mineral de Cobre');
+          patchBattleUI();
+        };
+      }
+      const chest3Btn = document.getElementById('btn-battle-chest3');
+      if (chest3Btn) {
+        chest3Btn.onclick = () => {
+          if ((state.chestCharge || 0) < 3) return;
+          state.chestCharge = Math.max(0, (state.chestCharge || 0) - 3);
+          state.dong += 180;
+          state.essence += 22;
+          const randItems = ['coffee', 'freeze', 'chili', 'lantern'];
+          const pickedItem = randItems[Math.floor(Math.random() * randItems.length)];
+          state.items[pickedItem] = (state.items[pickedItem] || 0) + 1;
+          state.materials.copper_ore = (state.materials.copper_ore || 0) + 2;
+          state.materials.silver_ore = (state.materials.silver_ore || 0) + 1;
+          grantRandomCopies(2);
+          FX.confetti(64);
+          FX.speedlines({ cx: 0.5, cy: 0.5, color: '#fff8d6', accent: '#ffd24c', count: 44, dur: 560 });
+          FX.flyCoinsFrom(chest3Btn, 9);
+          playSfx('gong');
+          persist();
+          updateHud();
+          const itObj = DATA.CONSUMABLES.find((x) => x.id === pickedItem);
+          toast(`🏆 Cofre 3/3: +180 ₫, +22 ◈, +2 copias, +1 ${itObj?.name || pickedItem}, +2 Cobre y +1 Plata`);
           patchBattleUI();
         };
       }
@@ -3499,12 +3860,14 @@
   function getHeroBonuses() {
     const hero = getEquippedHero();
     const lvl = Math.max(1, Math.min(5, (state.gacha && state.gacha.heroes[hero.id]) || 1));
+    const fus = Math.max(0, Math.min(50, (state.gacha && state.gacha.heroFusions && state.gacha.heroFusions[hero.id]) || 0));
+    const fusBonus = fus * 0.005; // +0.5% ATK & HP per duplicate fusion (max +25%)
     const b = hero.bonusBase || {};
     const p = hero.bonusPerLvl || {};
     const extraLvl = lvl - 1;
     return {
-      hpMult: 1 + (b.hpPct || 0) + (p.hpPct || 0) * extraLvl,
-      atkMult: 1 + (b.atkPct || 0) + (p.atkPct || 0) * extraLvl,
+      hpMult: 1 + (b.hpPct || 0) + (p.hpPct || 0) * extraLvl + fusBonus,
+      atkMult: 1 + (b.atkPct || 0) + (p.atkPct || 0) * extraLvl + fusBonus,
       fusionMult: 1 + (b.fusionPct || 0) + (p.fusionPct || 0) * extraLvl,
       coinMult: 1 + (b.coinPct || 0) + (p.coinPct || 0) * extraLvl,
       clashAddSec: (b.clashAddSec || 0) + (p.clashAddSec || 0) * extraLvl,
@@ -3525,15 +3888,16 @@
     const lvl = state.gacha.heroes[heroId];
     if (lvl >= 5) { toast('¡Este personaje ya está al nivel máximo (Nv.5)!'); return false; }
     const shards = state.gacha.heroShards[heroId] || 0;
-    const essCost = 30 * lvl;
-    if (shards >= 1) {
-      state.gacha.heroShards[heroId] = shards - 1;
-      toast(`⬆ ¡${hero.name} subió a Nv.${lvl + 1} usando 1 fragmento!`);
+    const shardCost = Math.ceil(lvl / 2);
+    const essCost = 55 * lvl;
+    if (shards >= shardCost) {
+      state.gacha.heroShards[heroId] = shards - shardCost;
+      toast(`⬆ ¡${hero.name} subió a Nv.${lvl + 1} usando ${shardCost} frag.!`);
     } else if (state.essence >= essCost) {
       state.essence -= essCost;
       toast(`⬆ ¡${hero.name} subió a Nv.${lvl + 1}! (-${essCost} ◈)`);
     } else {
-      toast(`Necesitas 1 fragmento de ${hero.name} o ${essCost} ◈.`);
+      toast(`Necesitas ${shardCost} fragmento(s) de ${hero.name} o ${essCost} ◈.`);
       return false;
     }
     state.gacha.heroes[heroId] = lvl + 1;
@@ -3544,6 +3908,24 @@
     return true;
   }
 
+  function fuseHeroDuplicate(heroId) {
+    const hero = HEROES_MAP[heroId];
+    if (!hero || !state.gacha.heroes[heroId]) return false;
+    if (!state.gacha.heroFusions) state.gacha.heroFusions = {};
+    const curFus = state.gacha.heroFusions[heroId] || 0;
+    if (curFus >= 50) { toast('¡Fusión de duplicados al máximo (F+50 · +25.0%)!'); return false; }
+    const shards = state.gacha.heroShards[heroId] || 0;
+    if (shards < 1) { toast('Necesitas 1 fragmento repetido para fusionar.'); return false; }
+    state.gacha.heroShards[heroId] = shards - 1;
+    state.gacha.heroFusions[heroId] = curFus + 1;
+    playSfx('gong');
+    FX.confetti(24);
+    persist();
+    updateHud();
+    toast(`✨ ¡${hero.name} fusionado a F+${curFus + 1} (+${((curFus + 1) * 0.5).toFixed(1)}% ATK/HP)!`);
+    return true;
+  }
+
   function rarityLabel(r) {
     if (r === 'legendary') return { name: 'Legendario', stars: '★★★★', color: '#d9a534' };
     if (r === 'epic') return { name: 'Épico', stars: '★★★', color: '#9e3e5d' };
@@ -3551,38 +3933,89 @@
     return { name: 'Común', stars: '★', color: '#6b6355' };
   }
 
-  function rollGachaOnce(forceEpicPlus = false) {
+  function pickWeighted(arr) {
+    const total = arr.reduce((acc, x) => acc + (x.pullWeight || 10), 0);
+    let roll = Math.random() * total;
+    for (const item of arr) {
+      roll -= (item.pullWeight || 10);
+      if (roll <= 0) return item;
+    }
+    return arr[arr.length - 1];
+  }
+
+  function rollGachaOnce(guaranteeRarePlus = false) {
     const cfg = DATA.GACHA_CONFIG;
     state.gacha.pity = (state.gacha.pity || 0) + 1;
     state.gacha.totalPulls = (state.gacha.totalPulls || 0) + 1;
 
-    let rarity = 'rare';
+    let rarity = 'common';
     if (state.gacha.pity >= cfg.pityMax) {
       rarity = 'legendary';
     } else {
       const r = Math.random();
-      if (r < cfg.rates.legendary) rarity = 'legendary';
-      else if (r < cfg.rates.legendary + cfg.rates.epic) rarity = 'epic';
-      else rarity = forceEpicPlus ? 'epic' : 'rare';
+      const legT = cfg.rates.legendary;
+      const epicT = legT + cfg.rates.epic;
+      const rareT = epicT + cfg.rates.rare;
+      if (r < legT) rarity = 'legendary';
+      else if (r < epicT) rarity = 'epic';
+      else if (r < rareT) rarity = 'rare';
+      else rarity = guaranteeRarePlus ? 'rare' : 'common';
     }
     if (rarity === 'legendary') state.gacha.pity = 0;
 
+    // 64% Common supply drops (cards copies, Essence, consumable WebPs, or forging ore)
+    if (rarity === 'common') {
+      const rollS = Math.random();
+      if (rollS < 0.35) {
+        const drops = grantRandomCopies(2);
+        const first = drops[0];
+        return {
+          kind: 'supply', id: first.cardId, name: '+2 Copias',
+          sub: drops.map((d) => d.vi).join(', '),
+          img: `assets/images/cards/${first.cardId}.webp`,
+          rarity: 'common', isNew: false, dupText: 'Suministro',
+        };
+      } else if (rollS < 0.65) {
+        const it = DATA.CONSUMABLES[Math.floor(Math.random() * DATA.CONSUMABLES.length)];
+        state.items[it.id] = (state.items[it.id] || 0) + 1;
+        return {
+          kind: 'supply', id: it.id, name: it.name, sub: '+1 Potenciador',
+          img: it.img, rarity: 'common', isNew: false, dupText: 'Objeto',
+        };
+      } else if (rollS < 0.85) {
+        const rawMats = ['bamboo', 'coffee_bean', 'copper_ore', 'silver_ore'];
+        const mid = rawMats[Math.floor(Math.random() * rawMats.length)];
+        const m = MATERIALS_MAP[mid];
+        state.materials[mid] = (state.materials[mid] || 0) + 3;
+        return {
+          kind: 'supply', id: mid, name: `+3 ${m.name}`, sub: m.vi,
+          img: m.img, rarity: 'common', isNew: false, dupText: 'Forja',
+        };
+      }
+      state.essence += 16;
+      return {
+        kind: 'supply', id: 'essence', name: '+16 ◈ Esencia', sub: 'Para cartas y reliquias',
+        img: 'assets/images/items/relic_scholarSeal.webp', rarity: 'common', isNew: false, dupText: 'Esencia',
+      };
+    }
+
     const heroPool = DATA.HEROES.filter((h) => !h.starter && h.rarity === rarity);
-    const cosPool = DATA.COSMETICS.filter((c) => !c.starter && c.rarity === rarity);
-    const pickHero = heroPool.length > 0 && (cosPool.length === 0 || Math.random() < 0.45);
+    const cosPool = DATA.COSMETICS.filter((c) => !c.starter && !c.meritOnly && c.rarity === rarity);
+    const heroProb = (cfg.heroChance && cfg.heroChance[rarity]) || 0.4;
+    const pickHero = heroPool.length > 0 && (cosPool.length === 0 || Math.random() < heroProb);
 
     if (pickHero) {
-      const h = heroPool[Math.floor(Math.random() * heroPool.length)];
+      const h = pickWeighted(heroPool);
       const isNew = !state.gacha.heroes[h.id];
       if (isNew) state.gacha.heroes[h.id] = 1;
       else state.gacha.heroShards[h.id] = (state.gacha.heroShards[h.id] || 0) + 1;
-      return { kind: 'hero', id: h.id, name: h.name, sub: h.title, portrait: h.portrait, rarity, isNew, dupText: '+1 Fragmento' };
+      return { kind: 'hero', id: h.id, name: h.name, sub: h.title, portrait: h.portrait, rarity, isNew, dupText: '+1 Frag (+0.5%)' };
     }
 
-    const pool = cosPool.length ? cosPool : DATA.COSMETICS.filter((x) => !x.starter);
+    const pool = cosPool.length ? cosPool : DATA.COSMETICS.filter((x) => !x.starter && !x.meritOnly);
     const c = pool[Math.floor(Math.random() * pool.length)];
     const isNew = !state.gacha.cosmetics.includes(c.id);
-    const dupEss = rarity === 'legendary' ? 90 : rarity === 'epic' ? 50 : 25;
+    const dupEss = rarity === 'legendary' ? 65 : rarity === 'epic' ? 35 : 18;
     if (isNew) state.gacha.cosmetics.push(c.id);
     else state.essence += dupEss;
     return {
@@ -3611,8 +4044,9 @@
       } else if (tab === 'summon') {
         content = `<div class="gacha-banner">
           <div class="gacha-banner-title">Altar del Dragón · 100 % Gratis</div>
-          <div class="gacha-banner-sub">Desbloquea héroes con pasivas y estilos usando tiradas diarias gratis o Đồng (₫).</div>
-          <div class="gacha-rates">Raro ${Math.round(cfg.rates.rare * 100)}% · Épico ${Math.round(cfg.rates.epic * 100)}% · Legendario ${Math.round(cfg.rates.legendary * 100)}%</div>
+          <div class="gacha-banner-sub">Desbloquea héroes, estilos, ítems y materiales. Duplicados fusionan +0.5 % ATK/HP cada uno.</div>
+          <div class="gacha-rates">Héroes: Raro 7.0% · Épico 3.5% · Legendario 0.6% · Pity ${cfg.pityMax}</div>
+          <div class="gacha-rates" style="opacity:0.85;margin-top:2px">Bolsas: Común ${Math.round(cfg.rates.common * 100)}% · Raro ${Math.round(cfg.rates.rare * 100)}% · Épico ${(cfg.rates.epic * 100).toFixed(1)}% · Leg. ${(cfg.rates.legendary * 100).toFixed(1)}%</div>
           <div class="gacha-pity-wrap">
             <span>Pity Legendario: <strong>${state.gacha.pity}/${cfg.pityMax}</strong></span>
             <div class="gacha-pity-bar"><div class="gacha-pity-fill" style="width:${pityPct}%"></div></div>
@@ -3631,11 +4065,14 @@
         ${pullResults && pullResults.length ? `<div class="gacha-results-grid">
           ${pullResults.map((res) => {
             const rl = rarityLabel(res.rarity);
+            const media = res.kind === 'hero'
+              ? `<img class="gc-img" src="${esc(res.portrait)}" alt="${esc(res.name)}" />`
+              : res.kind === 'supply'
+                ? `<img class="gc-img gc-supply" src="${esc(res.img)}" alt="${esc(res.name)}" />`
+                : `<div class="gc-swatch" style="background:${res.color}">${res.cosKind === 'aura' ? '✨' : res.cosKind === 'skin' ? '🃏' : '🏅'}</div>`;
             return `<div class="gacha-card rarity-${res.rarity}">
               <span class="gc-badge ${res.isNew ? 'new' : ''}">${res.isNew ? '¡NUEVO!' : esc(res.dupText)}</span>
-              ${res.kind === 'hero'
-                ? `<img class="gc-img" src="${esc(res.portrait)}" alt="${esc(res.name)}" />`
-                : `<div class="gc-swatch" style="background:${res.color}">${res.cosKind === 'aura' ? '✨' : res.cosKind === 'skin' ? '🃏' : '🏅'}</div>`}
+              ${media}
               <div class="gc-stars" style="color:${rl.color}">${rl.stars}</div>
               <div class="gc-name">${esc(res.name)}</div>
               <div class="gc-sub">${esc(res.sub)}</div>
@@ -3649,23 +4086,27 @@
             const owned = !!state.gacha.heroes[h.id];
             const lvl = state.gacha.heroes[h.id] || 0;
             const shards = state.gacha.heroShards[h.id] || 0;
+            const fus = (state.gacha.heroFusions && state.gacha.heroFusions[h.id]) || 0;
             const eq = state.gacha.equippedHero === h.id;
             const rl = rarityLabel(h.rarity);
-            const essCost = 30 * Math.max(1, lvl);
-            const canUpg = owned && lvl < 5 && (shards >= 1 || state.essence >= essCost);
+            const shardCost = Math.ceil(Math.max(1, lvl) / 2);
+            const essCost = 55 * Math.max(1, lvl);
+            const canUpg = owned && lvl < 5 && (shards >= shardCost || state.essence >= essCost);
+            const canFuse = owned && shards >= 1 && fus < 50;
             return `<div class="hero-card ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}">
               <img class="hero-card-img" src="${esc(h.portrait)}" alt="${esc(h.name)}" />
               <div class="hero-card-info">
                 <div class="hero-card-head">
-                  <strong>${esc(h.name)}</strong>
-                  <span style="font-size:10px;color:${rl.color};font-weight:800">${rl.stars} ${owned ? `Nv.${lvl}/5` : 'Bloqueado'}</span>
+                  <strong>${esc(h.name)} ${fus > 0 ? `<span class="chip chip-gold" style="font-size:8.5px">F+${fus} (+${(fus * 0.5).toFixed(1)}%)</span>` : ''}</strong>
+                  <span style="font-size:10px;color:${rl.color};font-weight:800">${rl.stars} ${owned ? `Nv.${lvl}/5` : esc(h.dropRateLabel || 'Bloqueado')}</span>
                 </div>
                 <div class="hero-card-sub">${esc(h.title)}</div>
                 <div class="hero-card-passive">${esc(h.passiveDesc)}</div>
-                ${owned ? `<div class="hero-card-actions">
+                ${owned ? `<div class="hero-card-actions" style="flex-wrap:wrap">
                   <button type="button" class="btn ${eq ? 'btn-primary' : 'btn-soft'} btn-sm" data-equip-hero="${esc(h.id)}" ${eq ? 'disabled' : ''}>${eq ? '✓ Equipado' : 'Equipar'}</button>
-                  <button type="button" class="btn ${canUpg ? 'btn-gold' : 'btn-soft'} btn-sm" data-upg-hero="${esc(h.id)}" ${canUpg ? '' : 'disabled'}>${lvl >= 5 ? 'MAX' : shards >= 1 ? `⬆ 1 Frag (${shards})` : `⬆ ${essCost} ◈`}</button>
-                </div>` : '<div class="hero-lock-note">Obtenlo gratis en el Altar Gacha.</div>'}
+                  <button type="button" class="btn ${canUpg ? 'btn-gold' : 'btn-soft'} btn-sm" data-upg-hero="${esc(h.id)}" ${canUpg ? '' : 'disabled'}>${lvl >= 5 ? 'MAX' : shards >= shardCost ? `⬆ ${shardCost}F (${shards})` : `⬆ ${essCost} ◈`}</button>
+                  <button type="button" class="btn ${canFuse ? 'btn-arcade' : 'btn-soft'} btn-sm" data-fuse-hero="${esc(h.id)}" ${canFuse ? '' : 'disabled'}>${fus >= 50 ? 'F+MAX' : `✨ Fusión +0.5% (${shards})`}</button>
+                </div>` : `<div class="hero-lock-note">Prob. Altar Gacha: ${esc(h.dropRateLabel || 'Raro')} · Duplicados dan +0.5% ATK/HP</div>`}
               </div>
             </div>`;
           }).join('')}
@@ -3673,7 +4114,7 @@
       } else {
         const groups = [
           { kind: 'aura', title: '✨ Auras de Combate', eqKey: 'equippedAura' },
-          { kind: 'skin', title: '🃏 Marcos de Carta', eqKey: 'equippedSkin' },
+          { kind: 'skin', title: '🃏 Marcos de Carta (Gacha y Mérito)', eqKey: 'equippedSkin' },
           { kind: 'title', title: '🏅 Títulos del Dojo', eqKey: 'equippedTitle' },
         ];
         content = groups.map((gr) => {
@@ -3685,10 +4126,11 @@
                 const owned = state.gacha.cosmetics.includes(c.id);
                 const eq = state.gacha[gr.eqKey] === c.id;
                 const rl = rarityLabel(c.rarity);
-                return `<button type="button" class="cosmetic-tile ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}" data-equip-cos="${esc(c.id)}" ${owned ? '' : 'disabled'}>
+                return `<button type="button" class="cosmetic-tile ${eq ? 'equipped' : ''} ${owned ? '' : 'locked'}" title="${esc(c.desc || '')}" data-equip-cos="${esc(c.id)}" ${owned ? '' : 'disabled'}>
                   <span class="cos-dot" style="background:${c.color}"></span>
                   <span class="cos-name">${esc(c.name)}</span>
-                  <span class="cos-meta" style="color:${rl.color}">${eq ? '✓ En uso' : owned ? rl.stars : '🔒'}</span>
+                  <span class="cos-meta" style="color:${rl.color}">${eq ? '✓ En uso' : owned ? rl.stars : c.meritOnly ? '🏆 Mérito' : '🔒 Gacha'}</span>
+                  ${c.meritOnly && !owned ? `<span style="font-size:8px;color:#5c452a;line-height:1.1">${esc(c.desc.replace('Mérito: ', ''))}</span>` : ''}
                 </button>`;
               }).join('')}
             </div>
@@ -3726,10 +4168,10 @@
         }
         const rolled = [];
         for (let i = 0; i < count; i++) {
-          const guarantee = count === cfg.multiCount && i === count - 1 && rolled.every((x) => x.rarity === 'rare');
+          const guarantee = count === cfg.multiCount && i === count - 1 && rolled.every((x) => x.rarity === 'common');
           rolled.push(rollGachaOnce(guarantee));
         }
-        const topRarity = rolled.some((x) => x.rarity === 'legendary') ? 'legendary' : rolled.some((x) => x.rarity === 'epic') ? 'epic' : 'rare';
+        const topRarity = rolled.some((x) => x.rarity === 'legendary') ? 'legendary' : rolled.some((x) => x.rarity === 'epic') ? 'epic' : rolled.some((x) => x.rarity === 'rare') ? 'rare' : 'common';
         persist();
         updateHud();
 
@@ -3781,6 +4223,11 @@
       document.querySelectorAll('[data-upg-hero]').forEach((b) => {
         b.onclick = () => {
           if (upgradeHero(b.dataset.upgHero)) renderBody();
+        };
+      });
+      document.querySelectorAll('[data-fuse-hero]').forEach((b) => {
+        b.onclick = () => {
+          if (fuseHeroDuplicate(b.dataset.fuseHero)) renderBody();
         };
       });
       document.querySelectorAll('[data-equip-cos]').forEach((b) => {
@@ -4106,33 +4553,56 @@
         ${DATA.RECIPES.map((r) => {
           const discovered = state.discoveredRecipes.includes(r.id);
           const canLoad = r.cards.every((cid) => state.cards[cid]);
-          return `<article class="recipe-card ${discovered ? 'discovered' : ''}">
+          const rt = getRecipeTier(r.id);
+          const c = rt.cur;
+          const xpPct = rt.maxed ? 100 : Math.min(100, Math.round((rt.xp / c.usesNeed) * 100));
+          const canUpg = discovered && canUpgradeRecipe(r.id);
+          const ingObj = c.ingotId ? MATERIALS_MAP[c.ingotId] : null;
+          const haveIng = c.ingotId ? (state.materials[c.ingotId] || 0) : 0;
+          return `<article class="recipe-card ${discovered ? `discovered tier-frame-${c.id}` : ''}">
             <div class="recipe-top">
-              <span class="chip ${discovered ? 'chip-gold' : ''}">${r.cards.length} cartas · ×${r.powerMult} daño</span>
-              <span class="chip">Gym ${r.minGym}+</span>
+              <span class="chip ${discovered ? 'chip-gold' : ''}">${discovered ? `${c.icon} ${esc(c.name)} · ` : ''}${r.cards.length} cartas · ×${(r.powerMult * c.mult).toFixed(2)}</span>
+              <span class="chip">Gym ${r.minGym}+${c.postureExtra ? ` · +${c.postureExtra}P` : ''}</span>
             </div>
             <div class="recipe-vi">${discovered ? esc(r.vi) : '??? (Fusión por descubrir)'}</div>
             <div class="recipe-eq">
               ${r.cards.map((cid, i) => {
-                const c = CARDS_MAP[cid];
+                const cardObj = CARDS_MAP[cid];
                 const has = !!state.cards[cid];
-                return `<span class="eq-pill ${has ? '' : 'missing'}">${has ? esc(c.vi) : `🔒 T${c.tier}`}</span>${i < r.cards.length - 1 ? '<span style="font-size:11px;color:#6e5f4d">+</span>' : ''}`;
+                return `<span class="eq-pill ${has ? '' : 'missing'}">${has ? esc(cardObj.vi) : `🔒 T${cardObj.tier}`}</span>${i < r.cards.length - 1 ? '<span style="font-size:11px;color:#5a442d">+</span>' : ''}`;
               }).join('')}
             </div>
             <div class="fb-detail"><strong>Hablado:</strong> ${esc(r.spoken)}</div>
             ${discovered ? `
               <div class="fb-detail"><strong>Literal:</strong> ${esc(r.literal)}</div>
               <div class="fb-detail"><strong>Pronunciación:</strong> ${esc(r.phonetic)}</div>
+              <div class="recipe-mastery-box">
+                <div class="rm-row">
+                  <span>${rt.maxed ? '💎 Maestría Suprema' : `Usos en duelo: ${rt.xp}/${c.usesNeed}`}</span>
+                  <span>+${Math.round((c.coinMult - 1) * 100)}% ₫</span>
+                </div>
+                <div class="rm-bar"><div class="rm-fill" style="width:${xpPct}%"></div></div>
+                ${!rt.maxed ? `<div class="rm-cost-row">
+                  <span>Req: ${c.wCost}✦ · ${c.dCost}₫ · ${c.eCost}◈${ingObj ? ` · <img class="rm-ing-ico" src="${esc(ingObj.img)}" alt="" />${haveIng}/${c.ingotQty}` : ''}</span>
+                  <button type="button" class="btn ${canUpg ? 'btn-gold' : 'btn-soft'} btn-sm" style="padding:4px 8px;font-size:10px" data-upg-recipe="${esc(r.id)}" ${canUpg ? '' : 'disabled'}>⬆ ${esc(rt.next.name)}</button>
+                </div>` : ''}
+              </div>
               <div class="audio-row" style="margin-top:6px">
                 <button type="button" class="audio-btn" data-phrase-audio="${esc(r.audio)}" data-phrase-txt="${esc(r.vi)}">▶ Normal</button>
                 <button type="button" class="audio-btn slow" data-phrase-slow="${esc(r.audio)}" data-phrase-txt="${esc(r.vi)}">🐢 Lento</button>
                 ${canLoad ? `<button type="button" class="btn btn-soft btn-sm" data-lab-load="${esc(r.id)}" style="padding:4px 8px;font-size:10.5px">⚡ Cargar</button>` : ''}
               </div>
-            ` : `<div style="font-size:11px;color:#6e5f4d;margin-top:4px">Combina estas cartas arriba o en combate para desbloquear su audio y recompensa.</div>`}
+            ` : `<div style="font-size:11px;color:#5a442d;margin-top:4px">Combina estas cartas arriba o en combate para desbloquear su audio y maestría.</div>`}
           </article>`;
         }).join('')}
       </div>
     </div>`;
+
+    main.querySelectorAll('[data-upg-recipe]').forEach((btn) => {
+      btn.onclick = () => {
+        if (upgradeRecipeManual(btn.dataset.upgRecipe)) render();
+      };
+    });
 
     main.querySelectorAll('[data-lab-add]').forEach((btn) => {
       btn.onclick = () => {
@@ -4210,21 +4680,274 @@
     main.querySelectorAll('[data-phrase-slow]').forEach((btn) => { btn.onclick = () => playNeuralAudio(btn.dataset.phraseSlow, 0.72, btn, btn.dataset.phraseTxt); });
   }
 
+  function getBuildingTierMeta(lvl) {
+    if (lvl <= 0) return { cls: 'vtier-0', label: 'Solar vacío' };
+    if (lvl <= 2) return { cls: 'vtier-1', label: 'Cabaña' };
+    if (lvl <= 5) return { cls: 'vtier-2', label: 'Taller' };
+    if (lvl <= 9) return { cls: 'vtier-3', label: 'Maestro' };
+    if (lvl <= 14) return { cls: 'vtier-4', label: 'Imperial' };
+    return { cls: 'vtier-5', label: 'Dragón' };
+  }
+
+  function spawnVillageFloat(buildingId, text, color = '#ffe58f') {
+    const layer = document.getElementById('village-float-layer');
+    const b = UPGRADES_MAP[buildingId];
+    if (!layer || !b) return;
+    const el = document.createElement('div');
+    el.className = 'village-float';
+    el.style.left = `${b.mapX}%`;
+    el.style.top = `${Math.max(10, b.mapY - 10)}%`;
+    el.style.color = color;
+    el.textContent = text;
+    layer.appendChild(el);
+    setTimeout(() => el.remove(), 1250);
+  }
+
+  function canCraftRecipe(recipe) {
+    if (!recipe) return false;
+    const forgeLvl = (state.upgrades && state.upgrades.forge) || 0;
+    if (forgeLvl < (recipe.reqForgeLvl || 1)) return false;
+    if (state.dong < (recipe.dong || 0)) return false;
+    if (state.essence < (recipe.essence || 0)) return false;
+    for (const [mid, qty] of Object.entries(recipe.mats || {})) {
+      if ((state.materials[mid] || 0) < qty) return false;
+    }
+    return true;
+  }
+
+  function craftForgeRecipe(recipeId) {
+    const rec = FORGE_RECIPES_MAP[recipeId];
+    if (!rec || !canCraftRecipe(rec)) return false;
+    for (const [mid, qty] of Object.entries(rec.mats || {})) {
+      state.materials[mid] = Math.max(0, (state.materials[mid] || 0) - qty);
+    }
+    if (rec.dong) {
+      state.dong -= rec.dong;
+      recordQuestProgress('spend', rec.dong);
+    }
+    if (rec.essence) state.essence -= rec.essence;
+
+    const vb = getVillageBonuses();
+    const isDouble = rec.out.type === 'material' && Math.random() < vb.doubleCraftChance;
+    const mult = isDouble ? 2 : 1;
+    let outMsg = '';
+    if (rec.out.type === 'material') {
+      const qty = (rec.out.qty || 1) * mult;
+      state.materials[rec.out.id] = (state.materials[rec.out.id] || 0) + qty;
+      const m = MATERIALS_MAP[rec.out.id];
+      outMsg = `+${qty} ${m ? m.name : rec.out.id}`;
+    } else if (rec.out.type === 'item') {
+      const qty = (rec.out.qty || 1);
+      state.items[rec.out.id] = (state.items[rec.out.id] || 0) + qty;
+      const it = DATA.CONSUMABLES.find((x) => x.id === rec.out.id);
+      outMsg = `+${qty} ${it ? it.name : rec.out.id}`;
+    } else if (rec.out.type === 'currency') {
+      if (rec.out.wisdom) state.wisdom += rec.out.wisdom;
+      if (rec.out.essence) state.essence += rec.out.essence;
+      outMsg = `+${rec.out.wisdom || 0} ✦ · +${rec.out.essence || 0} ◈`;
+    }
+    state.stats.itemsForged = (state.stats.itemsForged || 0) + 1;
+    playSfx(isDouble ? 'gong' : 'coinCascade');
+    FX.confetti(isDouble ? 46 : 22);
+    if (isDouble) {
+      FX.speedlines({ cx: 0.5, cy: 0.5, color: '#fff8d6', accent: '#ff9f43', count: 32, dur: 440 });
+    }
+    haptic(isDouble ? [20, 18, 35] : 14);
+    persist();
+    updateHud();
+    toast(`${isDouble ? '🔥 ¡DOBLE FORJA! ' : '⚒ ¡Forjado! '}${outMsg}`);
+    return true;
+  }
+
   function renderDojoView(main) {
     const rates = computeRates();
+    const vb = getVillageBonuses();
     const feverMult = getFeverMult();
     const feverRemain = Math.max(0, feverExpiresAt - Date.now());
     const feverPct = feverCount > 0 ? Math.min(100, (feverRemain / 7000) * 100) : 0;
     const nextIsGolden = ((state.stats.practiceClicks || 0) + 1) % 5 === 0;
-    const clickBonusW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * feverMult * (nextIsGolden ? 3 : 1));
+    const clickBonusW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * vb.wisdomBattleMult * feverMult * (nextIsGolden ? 3 : 1));
     const clickBonusD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * feverMult * (nextIsGolden ? 3 : 1));
 
+    const selBld = UPGRADES_MAP[selectedBuildingId] || DATA.DOJO_UPGRADES[0];
+    const selLvl = state.upgrades[selBld.id] || 0;
+    const selCost = getUpgradeCost(selBld);
+    const selCanBuy = state.dong >= selCost;
+    const selTier = getBuildingTierMeta(selLvl);
+    const selMat = selBld.matId ? MATERIALS_MAP[selBld.matId] : null;
+    const selMatRate = selBld.matPerMin && selLvl > 0 ? (selBld.matPerMin * selLvl * vb.matSpeedMult) : (selBld.matPerMin || 0);
+    const forgeReadyCount = (DATA.FORGE_RECIPES || []).filter((r) => canCraftRecipe(r)).length;
+    const forgeLvl = vb.forgeLvl || 0;
+
+    const mapConnections = [
+      ['scrolls', 'forge'], ['phin_cart', 'forge'], ['tone_gong', 'forge'],
+      ['pho_house', 'forge'], ['lantern_library', 'forge'], ['dragon_sanctuary', 'forge'],
+      ['scrolls', 'tone_gong'], ['phin_cart', 'pho_house'], ['lantern_library', 'dragon_sanctuary'],
+    ];
+
+    const subTabHtml = `
+      <div class="village-subtabs">
+        <button type="button" class="vsub-btn ${dojoSubTab === 'map' ? 'active' : ''}" data-dsub="map">🗺️ Aldea · Làng</button>
+        <button type="button" class="vsub-btn ${dojoSubTab === 'forge' ? 'active' : ''}" data-dsub="forge">🔥 Forja · Lò Rèn ${forgeReadyCount > 0 ? `<span class="vsub-dot">${forgeReadyCount}</span>` : ''}</button>
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (dojoSubTab === 'map') {
+      bodyHtml = `
+        <div class="village-map-frame" id="dojo-village-map">
+          <img class="village-map-bg" src="assets/images/bg_village_map.webp" alt="Mapa de la Aldea del Dojo" />
+          <svg class="village-paths-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+            ${mapConnections.map(([aId, bId]) => {
+              const a = UPGRADES_MAP[aId];
+              const b = UPGRADES_MAP[bId];
+              if (!a || !b) return '';
+              return `<line x1="${a.mapX}" y1="${a.mapY}" x2="${b.mapX}" y2="${b.mapY}" />`;
+            }).join('')}
+          </svg>
+          ${DATA.DOJO_UPGRADES.map((b) => {
+            const lv = state.upgrades[b.id] || 0;
+            const cost = getUpgradeCost(b);
+            const canBuy = state.dong >= cost;
+            const tm = getBuildingTierMeta(lv);
+            const selected = selBld.id === b.id;
+            return `<button type="button" class="village-node ${tm.cls} ${selected ? 'selected' : ''}" style="left:${b.mapX}%;top:${b.mapY}%" data-sel-bld="${esc(b.id)}" aria-label="${esc(b.name)} Nv.${lv}">
+              ${canBuy ? '<span class="vnode-upg-dot" title="Mejora disponible"></span>' : ''}
+              <span class="vnode-lvl">${lv > 0 ? `Nv.${lv}` : 'Nuevo'}</span>
+              <img class="vnode-img" src="${esc(b.img)}" alt="${esc(b.name)}" />
+              <span class="vnode-label">${esc(b.viName.split(' ').slice(0, 2).join(' '))}</span>
+            </button>`;
+          }).join('')}
+          <div class="village-float-layer" id="village-float-layer" aria-hidden="true"></div>
+        </div>
+
+        <section class="village-inspector" id="village-inspector">
+          <div class="vi-head">
+            <img class="vi-art ${selTier.cls}" src="${esc(selBld.img)}" alt="${esc(selBld.name)}" />
+            <div class="vi-meta">
+              <div class="vi-title-row">
+                <h3 class="vi-name">${esc(selBld.name)}</h3>
+                <span class="chip chip-gold" style="font-size:9.5px">${esc(selTier.label)} · Nv.${selLvl}</span>
+              </div>
+              <div class="vi-vi"><strong>${esc(selBld.viName)}</strong> <span>· «${esc(selBld.viLiteral)}»</span></div>
+              <div class="vi-phon">🗣 ${esc(selBld.phonetic)}</div>
+            </div>
+          </div>
+          <p class="vi-desc">${esc(selBld.desc)}</p>
+          <div class="vi-trait">✨ <strong>Cualidad única:</strong> ${esc(selBld.uniqueTrait)}</div>
+          <div class="vi-stats-row">
+            ${selBld.wisdomPerSec ? `<span>+${(selBld.wisdomPerSec * Math.max(1, selLvl)).toFixed(1)} ✦/s</span>` : ''}
+            ${selBld.dongPerSec ? `<span>+${(selBld.dongPerSec * Math.max(1, selLvl)).toFixed(1)} ₫/s</span>` : ''}
+            ${selMat ? `<span class="vi-mat-pill"><img src="${esc(selMat.img)}" alt="" />${selMatRate.toFixed(1)}/min</span>` : ''}
+            ${selBld.maxHpBonus ? `<span>+${selBld.maxHpBonus * Math.max(1, selLvl)} HP</span>` : ''}
+            ${selBld.atkBonus ? `<span>+${selBld.atkBonus * Math.max(1, selLvl)} ATK</span>` : ''}
+          </div>
+          <div class="vi-actions">
+            <button type="button" class="btn ${selCanBuy ? 'btn-arcade' : 'btn-soft'} btn-sm" style="flex:1" id="btn-buy-selected-bld" data-buy-upg="${esc(selBld.id)}" ${selCanBuy ? '' : 'disabled'}>
+              ${selLvl === 0 ? `🔨 Construir (${fmt(selCost)} ₫)` : `⬆ Mejorar a Nv.${selLvl + 1} (${fmt(selCost)} ₫)`}
+            </button>
+            ${selBld.id === 'forge' ? `<button type="button" class="btn btn-gold btn-sm" id="btn-jump-forge">🔥 Abrir Forja</button>` : ''}
+          </div>
+        </section>
+
+        <div class="dojo-fever-wrap" style="margin-top:10px">
+          <div class="dojo-fever-head">
+            <span>🔥 Fiebre · Nhiệt (${feverCount}/10) · ×${feverMult.toFixed(1)}</span>
+            <span class="dojo-decay-note" id="dojo-fever-sec">${feverCount > 0 ? `${(feverRemain / 1000).toFixed(1)} s` : 'Listo'}</span>
+          </div>
+          <div class="dojo-fever-track">
+            <div class="dojo-fever-fill" id="dojo-fever-fill" style="width:${feverPct}%"></div>
+          </div>
+        </div>
+
+        <div class="practice-btn-wrap" id="practice-wrap">
+          <button type="button" class="practice-btn btn-arcade" id="btn-practice">
+            <div style="text-align:left">
+              <span>Practicar Pronunciación · Luyện Phát Âm${nextIsGolden ? '<span class="dojo-golden-badge">✨ ×3</span>' : ''}</span>
+              <span class="practice-sub">Escucha y gana +${clickBonusW} ✦ / +${clickBonusD} ₫${nextIsGolden ? ' + material seguro' : ''}</span>
+            </div>
+            <span style="font-size:24px" aria-hidden="true">${nextIsGolden ? '🌟' : '🔊'}</span>
+          </button>
+        </div>
+
+        ${dojoQuiz ? `<div class="feedback-card ok" style="margin-bottom:10px;padding:10px">
+          <div class="fb-head"><span class="fb-title">🌟 Bono Rápido ×2: ¿Qué significa «${esc(dojoQuiz.card.vi)}»?</span></div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+            ${dojoQuiz.options.map((op, i) => `<button type="button" class="btn btn-soft btn-sm" data-dojo-quiz="${i}">${esc(op.spoken)}</button>`).join('')}
+          </div>
+        </div>` : lastPracticeCard ? `<div class="feedback-card ok" style="margin-bottom:10px">
+          <div class="fb-head">
+            <span class="fb-title">Repaso rápido</span>
+            <span class="chip chip-gold">${esc(lastPracticeCard.phonetic)}</span>
+          </div>
+          <div class="fb-vi">${esc(lastPracticeCard.vi)}</div>
+          <div class="fb-detail"><strong>Literal:</strong> ${esc(lastPracticeCard.literal)} · <strong>Hablado:</strong> ${esc(lastPracticeCard.spoken)}</div>
+        </div>` : ''}
+      `;
+    } else {
+      bodyHtml = `
+        <section class="forge-head-card">
+          <div>
+            <div class="fhc-title">🔥 Forja del Maestro · Lò Rèn Bậc Thầy</div>
+            <div class="fhc-sub">${forgeLvl > 0 ? `Nivel ${forgeLvl} · Vel. aldea ×${vb.matSpeedMult.toFixed(2)} · Doble forja ${Math.round(vb.doubleCraftChance * 100)}%` : '¡Construye la Forja (75 ₫) en la Aldea para encender el horno!'}</div>
+          </div>
+          ${forgeLvl === 0 ? `<button type="button" class="btn btn-gold btn-sm" id="btn-go-build-forge">Ir a Aldea</button>` : ''}
+        </section>
+
+        <h3 class="section-title" style="font-size:14px;margin:8px 0 6px">Inventario de Materiales · Nguyên Liệu</h3>
+        <div class="forge-inv-grid">
+          ${(DATA.MATERIALS || []).map((m) => {
+            const qty = state.materials[m.id] || 0;
+            return `<div class="forge-mat-cell ${m.kind === 'ingot' ? 'is-ingot' : ''}" title="${esc(m.desc)}">
+              <img src="${esc(m.img)}" alt="${esc(m.name)}" />
+              <span class="fmc-qty" id="mat-qty-${esc(m.id)}">${qty}</span>
+              <span class="fmc-name">${esc(m.name)}</span>
+              <span class="fmc-vi">${esc(m.vi)}</span>
+            </div>`;
+          }).join('')}
+        </div>
+
+        <h3 class="section-title" style="font-size:14px;margin:10px 0 6px">Recetas de Fundición · Công Thức Rèn</h3>
+        <div class="forge-recipe-list">
+          ${(DATA.FORGE_RECIPES || []).map((rec) => {
+            const locked = forgeLvl < (rec.reqForgeLvl || 1);
+            const can = canCraftRecipe(rec);
+            const outImg = rec.out.type === 'material'
+              ? MATERIALS_MAP[rec.out.id]?.img
+              : rec.out.type === 'item'
+                ? DATA.CONSUMABLES.find((x) => x.id === rec.out.id)?.img
+                : 'assets/images/items/relic_scholarSeal.webp';
+            return `<article class="forge-recipe-card ${locked ? 'locked' : can ? 'ready' : ''}">
+              <img class="frc-out-img" src="${esc(outImg || '')}" alt="${esc(rec.name)}" />
+              <div class="frc-info">
+                <div class="frc-title">${esc(rec.name)} <span class="frc-vi">(${esc(rec.viName)})</span></div>
+                <div class="frc-desc">${esc(rec.desc)}</div>
+                <div class="frc-req-row">
+                  ${Object.entries(rec.mats || {}).map(([mid, need]) => {
+                    const m = MATERIALS_MAP[mid];
+                    const have = state.materials[mid] || 0;
+                    return `<span class="frc-mat-pill ${have >= need ? 'ok' : 'low'}"><img src="${esc(m?.img || '')}" alt="" />${have}/${need}</span>`;
+                  }).join('')}
+                  ${rec.dong ? `<span class="frc-mat-pill ${state.dong >= rec.dong ? 'ok' : 'low'}">${rec.dong}₫</span>` : ''}
+                  ${rec.essence ? `<span class="frc-mat-pill ${state.essence >= rec.essence ? 'ok' : 'low'}">${rec.essence}◈</span>` : ''}
+                </div>
+              </div>
+              <button type="button" class="btn ${can ? 'btn-arcade' : 'btn-soft'} btn-sm" data-craft-rec="${esc(rec.id)}" ${can ? '' : 'disabled'}>
+                ${locked ? `Forja Nv.${rec.reqForgeLvl}` : '🔥 Forjar'}
+              </button>
+            </article>`;
+          }).join('')}
+        </div>
+        <div class="forge-guide-note">
+          💡 <strong>¿Para qué sirven?</strong> Usa tus <strong>lingotes</strong> en <em>Mi Mazo</em> para <strong>Templar cartas</strong> (+12%→+68% ATK y +₫) y fusionar estrellas altas (★2→★5), y en <em>Frases</em> para evolucionar tus marcos de <strong>Cobre a Diamante Maestro</strong>.
+        </div>
+      `;
+    }
+
     main.innerHTML = `<div class="view-pad">
-      <div class="dojo-hero">
-        <img src="assets/images/bg_dojo_hub.webp" alt="Dojo de aprendizaje en Vietnam" />
-        <div class="dojo-hero-overlay">
-          <span class="gym-hero-kicker">Entrenamiento Incremental</span>
-          <h2 class="gym-hero-title">Tu Dojo del Loto</h2>
+      <div class="section-head village-top-banner">
+        <div>
+          <h2 class="section-title">Aldea del Dojo · Làng Võ Đường</h2>
           <div class="dojo-rates">
             <span>+${rates.wisdomPerSec.toFixed(1)} ✦/s</span>
             <span>+${rates.dongPerSec.toFixed(1)} ₫/s</span>
@@ -4233,116 +4956,115 @@
           </div>
         </div>
       </div>
-
-      <div class="dojo-fever-wrap">
-        <div class="dojo-fever-head">
-          <span>🔥 Fiebre (${feverCount}/10) · ×${feverMult.toFixed(1)}</span>
-          <span class="dojo-decay-note" id="dojo-fever-sec">${feverCount > 0 ? `${(feverRemain / 1000).toFixed(1)} s` : 'Listo'}</span>
-        </div>
-        <div class="dojo-fever-track">
-          <div class="dojo-fever-fill" id="dojo-fever-fill" style="width:${feverPct}%"></div>
-        </div>
-      </div>
-
-      <div class="practice-btn-wrap" id="practice-wrap">
-        <button type="button" class="practice-btn btn-arcade" id="btn-practice">
-          <div style="text-align:left">
-            <span>Practicar Pronunciación${nextIsGolden ? '<span class="dojo-golden-badge">✨ ×3</span>' : ''}</span>
-            <span class="practice-sub">Escucha y gana +${clickBonusW} ✦ / +${clickBonusD} ₫</span>
-          </div>
-          <span style="font-size:24px" aria-hidden="true">${nextIsGolden ? '🌟' : '🔊'}</span>
-        </button>
-      </div>
-
-      ${dojoQuiz ? `<div class="feedback-card ok" style="margin-bottom:10px;padding:10px">
-        <div class="fb-head"><span class="fb-title">🌟 Bono Rápido ×2: ¿Qué significa «${esc(dojoQuiz.card.vi)}»?</span></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
-          ${dojoQuiz.options.map((op, i) => `<button type="button" class="btn btn-soft btn-sm" data-dojo-quiz="${i}">${esc(op.spoken)}</button>`).join('')}
-        </div>
-      </div>` : lastPracticeCard ? `<div class="feedback-card ok" style="margin-bottom:12px">
-        <div class="fb-head">
-          <span class="fb-title">Repaso rápido</span>
-          <span class="chip chip-gold">${esc(lastPracticeCard.phonetic)}</span>
-        </div>
-        <div class="fb-vi">${esc(lastPracticeCard.vi)}</div>
-        <div class="fb-detail"><strong>Literal:</strong> ${esc(lastPracticeCard.literal)} · <strong>Hablado:</strong> ${esc(lastPracticeCard.spoken)}</div>
-      </div>` : ''}
-
-      <div class="stat-summary">
-        <div class="stat-box"><span class="stat-num">${state.stats.battlesWon}</span><span class="stat-lbl">Victorias</span></div>
-        <div class="stat-box"><span class="stat-num">${state.stats.parryCount || 0}</span><span class="stat-lbl">Parrys ⚡</span></div>
-        <div class="stat-box"><span class="stat-num">${state.stats.practiceClicks}</span><span class="stat-lbl">Prácticas</span></div>
-      </div>
-
-      <h3 class="section-title" style="font-size:16px;margin-bottom:8px">Mejoras del Dojo</h3>
-      <div class="upgrade-list">
-        ${DATA.DOJO_UPGRADES.map((u) => {
-          const lvl = state.upgrades[u.id] || 0;
-          const cost = getUpgradeCost(u);
-          const canBuy = state.dong >= cost;
-          return `<article class="upgrade-card" id="upg-card-${esc(u.id)}">
-            <div class="upg-ico">${u.icon}</div>
-            <div class="upg-info">
-              <h4 class="upg-name">${esc(u.name)} <span class="chip">Nv.${lvl}</span></h4>
-              <p class="upg-desc">${esc(u.desc)}</p>
-              <div class="upg-stat">+${u.wisdomPerSec}✦/s · +${u.dongPerSec}₫/s${u.maxHpBonus ? ` · +${u.maxHpBonus} HP` : ''}${u.atkBonus ? ` · +${u.atkBonus} ATK` : ''}</div>
-            </div>
-            <button type="button" class="btn ${canBuy ? 'btn-arcade' : 'btn-soft'} btn-sm" data-buy-upg="${esc(u.id)}" ${canBuy ? '' : 'disabled'}>
-              ${fmt(cost)} ₫
-            </button>
-          </article>`;
-        }).join('')}
-      </div>
+      ${subTabHtml}
+      ${bodyHtml}
     </div>`;
 
-    document.getElementById('btn-practice').onclick = () => {
-      const owned = DATA.CARDS.filter((c) => state.cards[c.id]);
-      const card = owned[Math.floor(Math.random() * owned.length)];
-      lastPracticeCard = card;
-      feverCount = Math.min(10, feverCount + 1);
-      feverExpiresAt = Date.now() + 7000;
-      if (feverTimer) clearTimeout(feverTimer);
-      feverTimer = setTimeout(() => {
-        feverCount = 0;
-        feverExpiresAt = 0;
-        if (currentTab === 'dojo') render();
-      }, 7000);
+    main.querySelectorAll('[data-dsub]').forEach((btn) => {
+      btn.onclick = () => {
+        dojoSubTab = btn.dataset.dsub;
+        playSfx('cardPick');
+        render();
+      };
+    });
 
-      const isGolden = ((state.stats.practiceClicks || 0) + 1) % 5 === 0;
-      const newMult = getFeverMult() * (isGolden ? 3 : 1);
-      const gainW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * newMult);
-      const gainD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * newMult);
-      state.wisdom += gainW;
-      state.dong += gainD;
-      state.stats.practiceClicks += 1;
-      recordQuestProgress('practice', 1);
+    main.querySelectorAll('[data-sel-bld]').forEach((btn) => {
+      btn.onclick = () => {
+        selectedBuildingId = btn.dataset.selBld;
+        playSfx('cardPick');
+        render();
+      };
+    });
 
-      if (isGolden) {
-        const others = DATA.CARDS.filter((c) => c.id !== card.id);
-        const wrong = others[Math.floor(Math.random() * others.length)];
-        const opts = Math.random() < 0.5 ? [card, wrong] : [wrong, card];
-        dojoQuiz = { card, options: opts, bonusD: Math.max(20, gainD) };
+    const jfBtn = document.getElementById('btn-jump-forge');
+    if (jfBtn) jfBtn.onclick = () => { dojoSubTab = 'forge'; playSfx('cardPick'); render(); };
+    const gfBtn = document.getElementById('btn-go-build-forge');
+    if (gfBtn) gfBtn.onclick = () => { dojoSubTab = 'map'; selectedBuildingId = 'forge'; render(); };
+
+    main.querySelectorAll('[data-buy-upg]').forEach((btn) => {
+      btn.onclick = () => {
+        const upg = UPGRADES_MAP[btn.dataset.buyUpg];
+        if (!upg) return;
+        const cost = getUpgradeCost(upg);
+        if (state.dong < cost) return;
+        state.dong -= cost;
+        recordQuestProgress('spend', cost);
+        state.upgrades[upg.id] = (state.upgrades[upg.id] || 0) + 1;
+        playSfx(upg.id === 'forge' ? 'gong' : 'coin');
         FX.confetti(22);
-        FX.flyCoinsFrom(document.getElementById('btn-practice'), 5);
-        playSfx('fusionReady');
-      } else {
-        dojoQuiz = null;
-        playComboSfx('pick', Math.min(7, feverCount - 1));
-      }
-      playNeuralAudio(card.audio, 1.0, null, card.vi);
-      haptic(isGolden ? 20 : 8);
-      persist();
-      render();
+        haptic(14);
+        persist();
+        toast(`¡${upg.name} (${upg.viName}) subió a Nivel ${state.upgrades[upg.id]}!`);
+        render();
+        spawnVillageFloat(upg.id, `⬆ Nv.${state.upgrades[upg.id]}`, '#ffe47a');
+      };
+    });
 
-      const wrap = document.getElementById('practice-wrap');
-      if (wrap) {
-        const pop = document.createElement('div');
-        pop.className = 'float-coin';
-        pop.textContent = `${isGolden ? '🌟 ' : ''}+${gainW}✦ +${gainD}₫`;
-        wrap.appendChild(pop);
-        setTimeout(() => pop.remove(), 880);
-      }
-    };
+    main.querySelectorAll('[data-craft-rec]').forEach((btn) => {
+      btn.onclick = () => {
+        if (craftForgeRecipe(btn.dataset.craftRec)) render();
+      };
+    });
+
+    const practiceBtn = document.getElementById('btn-practice');
+    if (practiceBtn) {
+      practiceBtn.onclick = () => {
+        const owned = DATA.CARDS.filter((c) => state.cards[c.id]);
+        const card = owned[Math.floor(Math.random() * owned.length)];
+        lastPracticeCard = card;
+        feverCount = Math.min(10, feverCount + 1);
+        feverExpiresAt = Date.now() + 7000;
+        if (feverTimer) clearTimeout(feverTimer);
+        feverTimer = setTimeout(() => {
+          feverCount = 0;
+          feverExpiresAt = 0;
+          if (currentTab === 'dojo' && dojoSubTab === 'map') render();
+        }, 7000);
+
+        const isGolden = ((state.stats.practiceClicks || 0) + 1) % 5 === 0;
+        const newMult = getFeverMult() * (isGolden ? 3 : 1);
+        const gainW = Math.round((4 + Math.floor(state.badges.length * 3 + rates.wisdomPerSec * 0.25)) * vb.wisdomBattleMult * newMult);
+        const gainD = Math.round((3 + Math.floor(state.badges.length * 2 + rates.dongPerSec * 0.2)) * newMult);
+        state.wisdom += gainW;
+        state.dong += gainD;
+        state.stats.practiceClicks += 1;
+        recordQuestProgress('practice', 1);
+
+        let matBonusTxt = '';
+        if (isGolden || Math.random() < 0.25) {
+          const rawPool = ['bamboo', 'coffee_bean', 'copper_ore'];
+          const mid = rawPool[Math.floor(Math.random() * rawPool.length)];
+          state.materials[mid] = (state.materials[mid] || 0) + 1;
+          matBonusTxt = ` +1 ${MATERIALS_MAP[mid]?.name || mid}`;
+        }
+
+        if (isGolden) {
+          const others = DATA.CARDS.filter((c) => c.id !== card.id);
+          const wrong = others[Math.floor(Math.random() * others.length)];
+          const opts = Math.random() < 0.5 ? [card, wrong] : [wrong, card];
+          dojoQuiz = { card, options: opts, bonusD: Math.max(20, gainD) };
+          FX.confetti(22);
+          FX.flyCoinsFrom(practiceBtn, 5);
+          playSfx('fusionReady');
+        } else {
+          dojoQuiz = null;
+          playComboSfx('pick', Math.min(7, feverCount - 1));
+        }
+        playNeuralAudio(card.audio, 1.0, null, card.vi);
+        haptic(isGolden ? 20 : 8);
+        persist();
+        render();
+
+        const wrap = document.getElementById('practice-wrap');
+        if (wrap) {
+          const pop = document.createElement('div');
+          pop.className = 'float-coin';
+          pop.textContent = `${isGolden ? '🌟 ' : ''}+${gainW}✦ +${gainD}₫${matBonusTxt}`;
+          wrap.appendChild(pop);
+          setTimeout(() => pop.remove(), 980);
+        }
+      };
+    }
 
     main.querySelectorAll('[data-dojo-quiz]').forEach((btn) => {
       btn.onclick = () => {
@@ -4360,24 +5082,6 @@
         dojoQuiz = null;
         persist();
         render();
-      };
-    });
-
-    main.querySelectorAll('[data-buy-upg]').forEach((btn) => {
-      btn.onclick = () => {
-        const upg = UPGRADES_MAP[btn.dataset.buyUpg];
-        const cost = getUpgradeCost(upg);
-        if (state.dong < cost) return;
-        state.dong -= cost;
-        recordQuestProgress('spend', cost);
-        state.upgrades[upg.id] = (state.upgrades[upg.id] || 0) + 1;
-        playSfx('coin');
-        haptic(12);
-        persist();
-        toast(`¡${upg.name} subió a Nivel ${state.upgrades[upg.id]}!`);
-        render();
-        const cardEl = document.getElementById(`upg-card-${upg.id}`);
-        if (cardEl) cardEl.classList.add('bump');
       };
     });
   }
@@ -4478,10 +5182,16 @@
                     <img src="assets/images/card_back.webp" alt="Dorso de carta" />
                   </div>
                   <div class="flip-face flip-front ${tierCls}">
-                    <span class="chip ${p.isNew ? 'chip-gold' : p.mergeReadyNow ? 'chip-jade' : ''}" style="font-size:8.5px">${p.isNew ? '¡NUEVA!' : p.mergeReadyNow ? '⬆ ¡LISTA!' : '+1 copia'}</span>
-                    <div style="font-family:var(--font-display);font-size:14px;font-weight:800;color:#0e3328;line-height:1.1">${esc(p.card.vi)}</div>
-                    <div style="font-size:9.5px;color:#55483a">${esc(p.card.spoken)}</div>
-                    <div style="font-size:8px;color:#6e5f4d">T${p.card.tier} · Ver +</div>
+                    <div class="ff-top">
+                      <span class="ff-badge ${p.isNew ? 'is-new' : p.mergeReadyNow ? 'is-ready' : ''}">${p.isNew ? '¡NUEVA!' : p.mergeReadyNow ? '⬆ ¡LISTA!' : '+1 copia'}</span>
+                      <span class="ff-tier">T${p.card.tier}</span>
+                    </div>
+                    <img class="ff-art" src="assets/images/cards/${esc(p.card.id)}.webp" alt="${esc(p.card.spoken)}" />
+                    <div class="ff-plate">
+                      <div class="ff-vi">${esc(p.card.vi)}</div>
+                      <div class="ff-es">${esc(p.card.spoken)}</div>
+                      <div class="ff-phon">${esc(p.card.phonetic)}</div>
+                    </div>
                   </div>
                 </div>
               </button>`;
@@ -4585,7 +5295,7 @@
           return `<article class="shop-card">
             <div>
               <div class="shop-head">
-                <span style="font-size:20px">${it.icon}</span>
+                <img class="shop-art-img" src="${esc(it.img)}" alt="${esc(it.name)}" />
                 <span class="chip ${qty > 0 ? 'chip-jade' : ''}">×${qty}</span>
               </div>
               <div class="shop-name" style="margin-top:3px">${esc(it.name)}</div>
@@ -4608,7 +5318,7 @@
           return `<article class="shop-card">
             <div>
               <div class="shop-head">
-                <span style="font-size:20px">${r.icon}</span>
+                <img class="shop-art-img" src="${esc(r.img)}" alt="${esc(r.name)}" />
                 <span class="chip ${lvl > 0 ? 'chip-gold' : ''}">Nv.${lvl}/${r.maxLvl}</span>
               </div>
               <div class="shop-name" style="margin-top:3px">${esc(r.name)}</div>
@@ -4628,7 +5338,7 @@
             <button type="button" class="diff-btn ${state.difficulty === d.id ? 'active' : ''}" data-diff="${d.id}">${esc(d.name)}</button>
           `).join('')}
         </div>
-        <p style="margin:4px 0 8px;font-size:11.5px;color:#55483a">${esc(DATA.DIFFICULTIES[state.difficulty].desc)}</p>
+        <p style="margin:4px 0 8px;font-size:11.5px;color:#4f3e2d">${esc(DATA.DIFFICULTIES[state.difficulty].desc)}</p>
         <div style="display:flex;gap:6px">
           <button type="button" class="btn ${state.fastFlow ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-set-fast" style="flex:1">${state.fastFlow ? '⚡ Rápido' : '📖 Estudio'}</button>
           <button type="button" class="btn ${!state.bgmMuted ? 'btn-primary' : 'btn-soft'} btn-sm" id="btn-set-bgm" style="flex:1">${!state.bgmMuted ? '🎵 Música' : '♪ Mute'}</button>
@@ -4638,14 +5348,14 @@
 
       <section class="settings-card">
         <h3 class="settings-title">Respaldo de Progreso Local</h3>
-        <p style="margin:0 0 8px;font-size:11.5px;color:#55483a">Todo tu mazo, estrellas, misiones, reliquias, copias y medallas se guardan en este navegador sin usar cuota externa.</p>
+        <p style="margin:0 0 8px;font-size:11.5px;color:#4f3e2d">Todo tu mazo, aldea, materiales, lingotes, estrellas, misiones, reliquias y medallas se guardan en este navegador sin usar cuota externa.</p>
         <div class="save-actions">
           <button type="button" class="btn btn-soft btn-sm" id="btn-export-save">Exportar JSON</button>
           <button type="button" class="btn btn-soft btn-sm" id="btn-import-save">Importar JSON</button>
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 6.1 · Duelo Sakuga + Gacha</div>
+      <div class="version-stamp">VietCards Dojo · Versión 7.0 · Aldea, Forja, Cine Anime &amp; Madera Tallada</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;
@@ -4804,19 +5514,59 @@
   let tickCount = 0;
   setInterval(() => {
     const rates = computeRates();
+    const vb = getVillageBonuses();
     state.wisdom += rates.wisdomPerSec;
     state.dong += rates.dongPerSec;
+    if (!state.villageAcc) state.villageAcc = {};
+    Object.entries(vb.matPerMin || {}).forEach(([matId, perMin]) => {
+      if (perMin <= 0) return;
+      state.villageAcc[matId] = (state.villageAcc[matId] || 0) + (perMin / 60);
+      if (state.villageAcc[matId] >= 1) {
+        const gain = Math.floor(state.villageAcc[matId]);
+        state.villageAcc[matId] -= gain;
+        state.materials[matId] = (state.materials[matId] || 0) + gain;
+      }
+    });
     updateHud();
     tickCount += 1;
     if (tickCount % 5 === 0) persist();
     if (currentTab === 'dojo') {
-      document.querySelectorAll('[data-buy-upg]').forEach((btn) => {
-        const upg = UPGRADES_MAP[btn.dataset.buyUpg];
-        const can = state.dong >= getUpgradeCost(upg);
-        btn.disabled = !can;
-        btn.classList.toggle('btn-arcade', can);
-        btn.classList.toggle('btn-soft', !can);
-      });
+      if (dojoSubTab === 'map') {
+        document.querySelectorAll('[data-buy-upg]').forEach((btn) => {
+          const upg = UPGRADES_MAP[btn.dataset.buyUpg];
+          if (!upg) return;
+          const can = state.dong >= getUpgradeCost(upg);
+          btn.disabled = !can;
+          btn.classList.toggle('btn-arcade', can);
+          btn.classList.toggle('btn-soft', !can);
+        });
+        if (tickCount % 3 === 0) {
+          const built = DATA.DOJO_UPGRADES.filter((b) => (state.upgrades[b.id] || 0) > 0);
+          if (built.length) {
+            const pick = built[Math.floor(Math.random() * built.length)];
+            const lv = state.upgrades[pick.id] || 1;
+            const txt = pick.dongPerSec > pick.wisdomPerSec
+              ? `+${(pick.dongPerSec * lv).toFixed(1)}₫`
+              : pick.matId && Math.random() < 0.45
+                ? `+${MATERIALS_MAP[pick.matId]?.name.split(' ').pop() || 'mat'}`
+                : `+${(pick.wisdomPerSec * lv).toFixed(1)}✦`;
+            spawnVillageFloat(pick.id, txt, pick.dongPerSec > pick.wisdomPerSec ? '#ffe47a' : '#9cf7d4');
+          }
+        }
+      } else if (dojoSubTab === 'forge') {
+        (DATA.MATERIALS || []).forEach((m) => {
+          const el = document.getElementById(`mat-qty-${m.id}`);
+          if (el) el.textContent = String(state.materials[m.id] || 0);
+        });
+        document.querySelectorAll('[data-craft-rec]').forEach((btn) => {
+          const rec = FORGE_RECIPES_MAP[btn.dataset.craftRec];
+          if (!rec) return;
+          const can = canCraftRecipe(rec);
+          btn.disabled = !can;
+          btn.classList.toggle('btn-arcade', can);
+          btn.classList.toggle('btn-soft', !can);
+        });
+      }
     } else if (currentTab === 'packs') {
       const unlockedGyms = getUnlockedGymCount();
       document.querySelectorAll('[data-open-pack]').forEach((btn) => {

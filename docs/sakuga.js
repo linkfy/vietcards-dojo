@@ -766,6 +766,192 @@
       this.cutinTimer = setTimeout(hide, dur);
     },
 
+    playVsIntro(opts = {}) {
+      const { gym, hero, tokens = [], speechMode = 'bilingual', onReplayAudio = null, onDone = null } = opts;
+      const root = document.getElementById('cutin-root');
+      if (!root || !gym || !hero) {
+        if (onDone) onDone();
+        return;
+      }
+      this.clearPendingTimers();
+      if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
+
+      const escHtml = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const isMuted = speechMode === 'none';
+      const words = Array.isArray(tokens) ? tokens : [];
+
+      root.innerHTML = `<div class="vs-cinema" id="vs-cinema-root">
+        <div class="vs-panel-enemy">
+          <div class="vs-enemy-meta">
+            <div class="vs-name">${escHtml(gym.name)}</div>
+            <div class="vs-city">${escHtml(gym.title || '')} · ${escHtml(gym.city || '')}</div>
+          </div>
+          <img class="vs-portrait-enemy" id="vs-prof-img" src="${escHtml(gym.portrait)}" alt="${escHtml(gym.name)}" />
+          <div class="vs-bubble-wrap">
+            ${isMuted
+              ? '<div class="vs-manga-bubble muted"><span class="talk-dots"><i></i><i></i><i></i></span></div>'
+              : `<div class="vs-manga-bubble" id="vs-manga-bubble">
+                  ${words.map((w) => `<span class="vmb-word"><span class="vmb-vi">${escHtml(w.vi)}</span>${w.es ? `<span class="vmb-es">${escHtml(w.es)}</span>` : ''}</span>`).join('')}
+                </div>`}
+          </div>
+        </div>
+
+        <div class="vs-center-emblem"><span>VS</span></div>
+
+        <div class="vs-panel-hero">
+          <img class="vs-portrait-hero" src="${escHtml(hero.portrait)}" alt="${escHtml(hero.name)}" />
+          <div class="vs-hero-meta">
+            <div class="vs-name">${escHtml(hero.name)}</div>
+            <div class="vs-city">${escHtml(hero.title || '')}</div>
+            <div class="vs-cta-row">
+              <button type="button" class="btn btn-soft btn-sm" id="btn-vs-replay">🔊 Repetir</button>
+              <button type="button" class="btn btn-gold btn-sm" id="btn-vs-go">⚔ ¡A PELEAR!</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+      root.classList.remove('hidden');
+      this.speedlines({ cx: 0.5, cy: 0.48, color: '#fff7d6', accent: '#ffd24c', count: 40, dur: 900 });
+
+      const wordEls = root.querySelectorAll('.vmb-word');
+      const profImg = document.getElementById('vs-prof-img');
+      if (!isMuted && wordEls.length) {
+        if (profImg) profImg.classList.add('is-talking');
+        wordEls.forEach((el, idx) => {
+          const tid = setTimeout(() => {
+            if (!el.isConnected) return;
+            el.classList.add('shown');
+            if (idx === wordEls.length - 1 && profImg) profImg.classList.remove('is-talking');
+          }, idx === 0 ? 120 : idx * 280 + 120);
+          this.pendingTimers.push(tid);
+        });
+      }
+
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
+        this.clearPendingTimers();
+        root.classList.add('hidden');
+        root.innerHTML = '';
+        if (onDone) onDone();
+      };
+
+      const goBtn = document.getElementById('btn-vs-go');
+      if (goBtn) goBtn.onclick = done;
+      const repBtn = document.getElementById('btn-vs-replay');
+      if (repBtn) {
+        repBtn.onclick = (e) => {
+          e.stopPropagation();
+          if (onReplayAudio) onReplayAudio();
+          // Extend auto-close slightly when replaying voice
+          if (this.cutinTimer) clearTimeout(this.cutinTimer);
+          this.cutinTimer = setTimeout(done, 3400);
+        };
+      }
+
+      const totalWait = isMuted ? 1600 : Math.max(2100, words.length * 280 + 1400);
+      this.cutinTimer = setTimeout(done, totalWait);
+    },
+
+    playAttackCinema(opts = {}) {
+      const {
+        hero, gym, cards = [], viText = '', esText = '', phonText = '',
+        dmgText = '', badgeText = '', toneWeapon = '', toneColor = '#38e6b4',
+        recipeTierId = 'copper', enemyReplyTokens = [], speechMode = 'bilingual',
+        isCrit = false, onImpact = null, onDone = null,
+      } = opts;
+      const root = document.getElementById('cutin-root');
+      if (!root || !hero || !gym) {
+        if (onImpact) onImpact();
+        if (onDone) onDone();
+        return;
+      }
+      if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
+
+      const escHtml = (t) => String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      const isMuted = speechMode === 'none';
+      const replyTxt = isMuted ? '' : (enemyReplyTokens || []).map((x) => x.vi).join(' ');
+      const replyEs = isMuted ? '' : (enemyReplyTokens || []).map((x) => x.es).filter(Boolean).join(' ');
+
+      root.innerHTML = `<div class="atk-cinema ${isCrit ? 'is-crit' : ''}" id="atk-cinema-root" style="--atk-color:${toneColor}">
+        <div class="ac-versus-stage">
+          <div class="ac-side ac-hero-side">
+            <img class="ac-portrait ac-hero-img" src="${escHtml(hero.portrait)}" alt="${escHtml(hero.name)}" />
+            <div class="ac-hero-bubble">
+              ${badgeText ? `<div class="ac-badge">${escHtml(badgeText)}</div>` : ''}
+              <div class="ac-vi">${escHtml(viText)}</div>
+              ${esText ? `<div class="ac-es">${escHtml(esText)}</div>` : ''}
+              ${phonText ? `<div class="ac-phon">🗣 ${escHtml(phonText)}</div>` : ''}
+              ${toneWeapon ? `<div class="ac-weapon">${escHtml(toneWeapon)}</div>` : ''}
+            </div>
+          </div>
+
+          <div class="ac-center-impact">
+            <div class="ac-clash-beam"></div>
+            <div class="ac-dmg-burst" id="ac-dmg-burst">${escHtml(dmgText)}</div>
+          </div>
+
+          <div class="ac-side ac-enemy-side">
+            <img class="ac-portrait ac-enemy-img" id="ac-enemy-img" src="${escHtml(gym.portrait)}" alt="${escHtml(gym.name)}" />
+            ${isMuted
+              ? '<div class="ac-enemy-bubble muted"><span class="talk-dots"><i></i><i></i><i></i></span></div>'
+              : (replyTxt ? `<div class="ac-enemy-bubble"><strong>${escHtml(replyTxt)}</strong>${replyEs ? `<span>${escHtml(replyEs)}</span>` : ''}</div>` : '')}
+          </div>
+        </div>
+
+        <div class="ac-cards-dock">
+          ${cards.slice(0, 4).map((c, idx) => `
+            <div class="ac-card-unit tier-frame-${escHtml(recipeTierId || 'copper')}" style="--slam-i:${idx}">
+              <img src="assets/images/cards/${escHtml(c.id)}.webp" alt="${escHtml(c.vi)}" />
+              <div class="ac-card-vi">${escHtml(c.vi)}</div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="ac-skip-hint">Toca para continuar</div>
+      </div>`;
+      root.classList.remove('hidden');
+      this.speedlines({ cx: 0.56, cy: 0.36, color: '#fff8d6', accent: toneColor, count: isCrit ? 44 : 34, dur: 640 });
+
+      let impacted = false;
+      const fireImpact = () => {
+        if (impacted) return;
+        impacted = true;
+        if (!this.reducedMotion) {
+          const cinema = document.getElementById('atk-cinema-root');
+          if (cinema) {
+            cinema.classList.add('impact-flash');
+            setTimeout(() => cinema.classList.remove('impact-flash'), 80);
+          }
+        }
+        const dmgEl = document.getElementById('ac-dmg-burst');
+        if (dmgEl) dmgEl.classList.add('boom');
+        const eImg = document.getElementById('ac-enemy-img');
+        if (eImg) eImg.classList.add('hit-recoil');
+        if (onImpact) onImpact();
+      };
+
+      const impactTimer = setTimeout(fireImpact, 360);
+      this.pendingTimers.push(impactTimer);
+
+      let closed = false;
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        fireImpact();
+        if (this.cutinTimer) { clearTimeout(this.cutinTimer); this.cutinTimer = null; }
+        clearTimeout(impactTimer);
+        root.classList.add('hidden');
+        root.innerHTML = '';
+        if (onDone) onDone();
+      };
+
+      const rEl = document.getElementById('atk-cinema-root');
+      if (rEl) rEl.onclick = finish;
+      this.cutinTimer = setTimeout(finish, cards.length >= 2 ? 1380 : 1020);
+    },
+
     playKoSequence(gym, phraseVi, onDone) {
       const root = document.getElementById('cutin-root');
       this.hitstop(150, 'ko', 0.82, 0.3);

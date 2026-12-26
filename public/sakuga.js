@@ -877,9 +877,10 @@
 
     playAttackCinema(opts = {}) {
       const {
-        hero, gym, cards = [], viText = '', esText = '', phonText = '',
+        hero, gym, cards = [], viText = '', esText = '', literalText = '', phonText = '',
         dmgText = '', badgeText = '', toneWeapon = '', toneColor = '#38e6b4',
         recipeTierId = 'copper', enemyReplyTokens = [], speechMode = 'bilingual',
+        showCardMeanings = false, revealConfirm = false,
         isCrit = false, onImpact = null, onDone = null,
       } = opts;
       const root = document.getElementById('cutin-root');
@@ -900,7 +901,7 @@
       const replyTxt = isMuted ? '' : (enemyReplyTokens || []).map((x) => x.vi).join(' ');
       const replyEs = isMuted ? '' : (enemyReplyTokens || []).map((x) => x.es).filter(Boolean).join(' ');
 
-      root.innerHTML = `<div class="atk-cinema ${isCrit ? 'is-crit' : ''}" id="atk-cinema-root" style="--atk-color:${toneColor}">
+      root.innerHTML = `<div class="atk-cinema ${isCrit ? 'is-crit' : ''} ${revealConfirm ? 'is-confirm-reveal' : ''}" id="atk-cinema-root" style="--atk-color:${toneColor}">
         <div class="ac-versus-stage">
           <div class="ac-side ac-hero-side">
             <img class="ac-portrait ac-hero-img" src="${escHtml(hero.portrait)}" alt="${escHtml(hero.name)}" />
@@ -908,6 +909,7 @@
               ${badgeText ? `<div class="ac-badge">${escHtml(badgeText)}</div>` : ''}
               <div class="ac-vi">${escHtml(viText)}</div>
               ${esText ? `<div class="ac-es">${escHtml(esText)}</div>` : ''}
+              ${literalText ? `<div class="ac-lit">Lit.: ${escHtml(literalText)}</div>` : ''}
               ${phonText ? `<div class="ac-phon">🗣 ${escHtml(phonText)}</div>` : ''}
               ${toneWeapon ? `<div class="ac-weapon">${escHtml(toneWeapon)}</div>` : ''}
             </div>
@@ -931,6 +933,7 @@
             <div class="ac-card-unit tier-frame-${escHtml(recipeTierId || 'copper')}" style="--slam-i:${idx}">
               <img src="assets/images/cards/${escHtml(c.id)}.webp" alt="${escHtml(c.vi)}" />
               <div class="ac-card-vi">${escHtml(c.vi)}</div>
+              ${showCardMeanings && c.spoken ? `<div class="ac-card-es">${escHtml(c.spoken.split('/')[0].trim())}</div>` : ''}
             </div>
           `).join('')}
         </div>
@@ -978,7 +981,8 @@
 
       const rEl = document.getElementById('atk-cinema-root');
       if (rEl) rEl.onclick = () => finish(false);
-      this.cutinTimer = setTimeout(() => finish(false), cards.length >= 2 ? 1380 : 1020);
+      const durMs = revealConfirm ? (cards.length >= 2 ? 1780 : 1380) : (cards.length >= 2 ? 1380 : 1020);
+      this.cutinTimer = setTimeout(() => finish(false), durMs);
     },
 
     playKoSequence(gym, phraseVi, onDone) {

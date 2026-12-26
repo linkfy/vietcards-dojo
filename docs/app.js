@@ -11,6 +11,14 @@
   const COSMETICS_MAP = Object.fromEntries((DATA.COSMETICS || []).map((c) => [c.id, c]));
   const MATERIALS_MAP = Object.fromEntries((DATA.MATERIALS || []).map((m) => [m.id, m]));
   const FORGE_RECIPES_MAP = Object.fromEntries((DATA.FORGE_RECIPES || []).map((r) => [r.id, r]));
+  const SUBMAPS_MAP = Object.fromEntries((DATA.SUBMAPS || []).map((s) => [s.id, s]));
+  const LEAGUE_MAP = Object.fromEntries((DATA.LEAGUE_BOSSES || []).map((b) => [b.id, b]));
+  const SUBBOSS_MAP = {};
+  (DATA.SUBMAPS || []).forEach((sm) => {
+    (sm.stages || []).forEach((st) => {
+      if (st.kind === 'subboss') SUBBOSS_MAP[st.id] = st;
+    });
+  });
 
   // ---------------- STATE & LOCALSTORAGE PERSISTENCE ----------------
   function createDefaultMaterials() {
@@ -47,7 +55,7 @@
       relics[r.id] = 0;
     });
     return {
-      version: 4,
+      version: 5,
       wisdom: 45,
       dong: 120,
       essence: 15,
@@ -57,6 +65,11 @@
       cardForge: {},
       gymWins: {},
       gymStars: {},
+      subbossWins: {},
+      leagueWins: {},
+      leagueCleared: [],
+      leagueChampion: false,
+      missedCards: {},
       starMilestonesClaimed: [],
       favCardId: null,
       items: { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
@@ -139,16 +152,22 @@
       });
       const upgrades = { ...base.upgrades, ...(parsed.upgrades || {}) };
       if (upgrades.forge == null) upgrades.forge = 0;
+      const leagueCleared = Array.isArray(parsed.leagueCleared) ? parsed.leagueCleared : [];
       return {
         ...base,
         ...parsed,
-        version: 4,
+        version: 5,
         cards,
         cardStars,
         cardCopies,
         cardForge: parsed.cardForge && typeof parsed.cardForge === 'object' ? { ...parsed.cardForge } : {},
         gymWins,
         gymStars,
+        subbossWins: parsed.subbossWins && typeof parsed.subbossWins === 'object' ? { ...parsed.subbossWins } : {},
+        leagueWins: parsed.leagueWins && typeof parsed.leagueWins === 'object' ? { ...parsed.leagueWins } : {},
+        leagueCleared,
+        leagueChampion: !!parsed.leagueChampion || leagueCleared.length >= 6,
+        missedCards: parsed.missedCards && typeof parsed.missedCards === 'object' ? { ...parsed.missedCards } : {},
         starMilestonesClaimed: Array.isArray(parsed.starMilestonesClaimed) ? parsed.starMilestonesClaimed : [],
         favCardId: parsed.favCardId && cards[parsed.favCardId] ? parsed.favCardId : null,
         items: parsed.items ? { coffee: 0, freeze: 0, chili: 0, lantern: 0, ...parsed.items } : { coffee: 1, freeze: 1, chili: 1, lantern: 1 },
@@ -758,7 +777,7 @@
     playSfx(kind === 'dragon' ? 'gong' : kind === 'parry' ? 'combo' : 'taiko');
     haptic([30, 20, 50]);
     const sk = getSakuga();
-    const gym = battle && GYMS_MAP[battle.gymId];
+    const gym = battle && getActiveEncounter();
     const portrait = portraitOverride || (kind === 'dragon' || kind === 'parry' ? getEquippedHero().portrait : (gym ? gym.portrait : ''));
     const accent = kind === 'parry' ? '#00f5d4' : kind === 'break' || kind === 'dragon' ? '#ffd24c' : kind === 'phase2' ? '#ff3b30' : '#ffbe33';
     if (sk) {
@@ -1102,6 +1121,7 @@
   function renderWordCard(card, opts = {}) {
     const unlocked = !!state.cards[card.id];
     const inBattle = !!opts.inBattle;
+    const noAids = !!opts.noAids;
     const lvl = state.cards[card.id] || 0;
     const star = state.cardStars[card.id] || 1;
     const copies = state.cardCopies[card.id] || 0;
@@ -1109,14 +1129,32 @@
     const mergeReady = unlocked && !inBattle && canMergeCard(card.id);
     const type = DATA.TYPES[card.type];
     const selectedIdx = opts.selectedIdx != null ? opts.selectedIdx : -1;
-    const hideHint = !!opts.hideHint;
+    const hideHint = !!opts.hideHint || noAids;
     const isBorrowed = inBattle && !unlocked;
     const isLantern = !!opts.lanternHighlight;
-    const isWeak = !!opts.weakHit;
+    const isWeak = !!opts.weakHit && !noAids;
     const isFav = state.favCardId === card.id;
     const isElim = !!opts.eliminated;
     const isFoil = unlocked && star >= 2;
     const dealIdx = opts.dealIdx;
+
+    if (noAids) {
+      const noAidsCls = [
+        'v-card tcg-card card-no-aids',
+        selectedIdx >= 0 ? 'selected' : '',
+        isLantern ? 'lantern-glow' : '',
+        isElim ? 'eliminated' : '',
+        dealIdx != null ? 'card-deal-in' : '',
+      ].filter(Boolean).join(' ');
+      const noAidsStyle = dealIdx != null ? `--deal-i:${dealIdx};` : '';
+      return `<button type="button" class="${noAidsCls}" style="${noAidsStyle}" data-card-id="${esc(card.id)}" ${opts.disabled || isElim ? 'disabled' : ''}>
+        ${selectedIdx >= 0 ? `<span class="vc-order-badge">${selectedIdx + 1}</span>` : ''}
+        <img class="vc-blank-bg" src="assets/images/card_master_blank.webp" alt="" aria-hidden="true" />
+        <div class="vc-blank-content">
+          <div class="vc-vi">${esc(card.vi)}</div>
+        </div>
+      </button>`;
+    }
 
     const extraCls = [
       selectedIdx >= 0 ? 'selected' : '',
@@ -1187,6 +1225,8 @@
   // ---------------- UI NAVIGATION STATE ----------------
   let currentTab = 'battle';
   let selectedGymId = null;
+  let activeSubmapId = null; // null | 'lan'..'bao' | 'league'
+  let selectedStageId = null;
   let deckFilter = 'all';
   let labSlots = [];
   let labFeedback = null;
@@ -1202,6 +1242,59 @@
   let battleMounted = false;
   let lastHud = { wisdom: -1, dong: -1, essence: -1 };
   let lastAtbTickStep = -1;
+
+  function resolveEncounter(encounterId, mode = 'gym') {
+    if (mode === 'endless') return DATA.GYMS[0];
+    if (mode === 'subboss') return SUBBOSS_MAP[encounterId] || null;
+    if (mode === 'league') return LEAGUE_MAP[encounterId] || LEAGUE_MAP[`league_${encounterId}`] || null;
+    return GYMS_MAP[encounterId] || null;
+  }
+
+  function getActiveEncounter() {
+    if (!battle) return DATA.GYMS[0];
+    if (battle.encounter) return battle.encounter;
+    return resolveEncounter(battle.gymId, battle.mode) || GYMS_MAP[battle.gymId] || DATA.GYMS[0];
+  }
+
+  function isSubmapStageUnlocked(submap, stageIdx) {
+    if (!submap) return false;
+    const regionIdx = DATA.GYMS.findIndex((g) => g.id === submap.id);
+    if (regionIdx < 0) return false;
+    const regionGate = getGymGateStatus(DATA.GYMS[regionIdx], regionIdx);
+    if (!regionGate.unlocked) return false;
+    // Retrocompatible: already earned the badge -> all stages open
+    if (state.badges.includes(submap.id)) return true;
+    if (stageIdx === 0) return true;
+    const prev = submap.stages[stageIdx - 1];
+    if (!prev) return true;
+    if (prev.kind === 'subboss') return (state.subbossWins[prev.id] || 0) >= 1;
+    return state.badges.includes(prev.id);
+  }
+
+  function getSubmapProgress(submap) {
+    if (!submap) return { done: 0, total: 3 };
+    let done = 0;
+    submap.stages.forEach((st) => {
+      if (st.kind === 'subboss' && (state.subbossWins[st.id] || 0) >= 1) done += 1;
+      else if (st.kind === 'gym' && state.badges.includes(st.gymRef || st.id)) done += 1;
+    });
+    return { done, total: submap.stages.length };
+  }
+
+  function isLeagueUnlocked() {
+    return (state.badges || []).length >= 6;
+  }
+
+  function markMissedCard(cardId) {
+    if (!cardId || !CARDS_MAP[cardId]) return;
+    state.missedCards = state.missedCards || {};
+    state.missedCards[cardId] = (state.missedCards[cardId] || 0) + 1;
+  }
+
+  function clearMissedCard(cardId) {
+    if (!cardId || !state.missedCards) return;
+    delete state.missedCards[cardId];
+  }
 
   function isBattleLocked() {
     return !battle
@@ -1605,8 +1698,9 @@
 
   function startBattle(gymId, mode = 'gym') {
     const isEndless = mode === 'endless';
-    const gym = isEndless ? DATA.GYMS[0] : GYMS_MAP[gymId];
+    const gym = resolveEncounter(gymId, mode);
     if (!gym) return;
+    const regionId = gym.regionId || (DATA.SUBMAPS && SUBMAPS_MAP[gym.id] ? gym.id : 'lan');
     stopBattleTicker();
     hideCutin();
     battleMounted = false;
@@ -1616,10 +1710,14 @@
     const playerMaxHp = Math.round((130 + state.badges.length * 22 + rates.maxHpBonus) * diff.hpMult * hb.hpMult);
     const pMax = gym.postureMax || (gym.shield ? 5 : 3);
 
-    const rematchMult = isEndless ? 0.92 : (1 + Math.max(0, state.badges.length - gym.order) * 0.10);
+    const rematchMult = mode === 'gym' ? (1 + Math.max(0, state.badges.length - gym.order) * 0.10) : (isEndless ? 0.92 : 1.0);
     const enemyMaxHp = Math.round(gym.hp * rematchMult);
     battle = {
-      mode: isEndless ? 'endless' : 'gym',
+      mode: isEndless ? 'endless' : mode,
+      encounter: gym,
+      regionId,
+      noAids: !!gym.noAids,
+      isLeague: mode === 'league' || !!gym.isLeague,
       wave: isEndless ? 1 : 0,
       endlessBlessings: { fusionMult: 1, atbAdd: 0, goldMult: 1, odMult: 1, extraEnergy: 0, clashAddSec: 0 },
       choosingBlessing: false,
@@ -1754,6 +1852,9 @@
     const scale = 1 + (battle.wave - 1) * 0.14;
     const pMax = (nextGym.postureMax || 4) + (battle.wave >= 4 ? 1 : 0);
     battle.gymId = nextGym.id;
+    battle.encounter = nextGym;
+    battle.regionId = nextGym.id;
+    battle.noAids = false;
     battle.enemyMaxHp = Math.round(nextGym.hp * 0.72 * scale);
     battle.enemyHp = battle.enemyMaxHp;
     battle.prevEnemyPct = 100;
@@ -1826,6 +1927,7 @@
   }
 
   function getSpeechMode(gym) {
+    if (gym && gym.noAids) return 'none';
     if (state.difficulty === 'maestro') return 'none';
     if (gym && gym.hideHints && battle && !battle.hintRevealed && !battle.mistCleared) return 'none';
     return 'bilingual';
@@ -1846,7 +1948,7 @@
   function showBossSpeech(input, opts = {}) {
     if (!battle || battle.finished) return;
     const { stepMs = 240, holdMs = 1750, maxWords = 14 } = (typeof opts === 'number') ? { holdMs: opts } : opts;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     clearBossSpeech();
 
     const slot = document.getElementById('boss-speech-slot');
@@ -1995,7 +2097,7 @@
 
   function dealTacticalTurn(isFirstTurn = false) {
     if (!battle) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     const gymRecipes = gym.allowedRecipes.map((id) => RECIPES_MAP[id]).filter(Boolean);
 
     battle.phase = 'player';
@@ -2072,7 +2174,7 @@
       return;
     }
     if (!free) battle.energy -= 1;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     battle.slots = [];
     battle.eliminatedIds = [];
     battle.dealKey += 1;
@@ -2098,7 +2200,7 @@
 
   function unleashDragonOverdrive() {
     if (isBattleLocked() || !battle.overdriveReady) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     battle.overdriveReady = false;
     battle.overdrive = 0;
     battle.dragonTurns = 2;
@@ -2124,15 +2226,18 @@
       gym,
       cards: sig.cards.map((id) => CARDS_MAP[id]).filter(Boolean),
       viText: sig.vi,
-      esText: speechMode === 'none' ? '' : sig.spoken,
-      phonText: speechMode === 'none' ? '' : sig.phonetic,
+      esText: sig.spoken,
+      literalText: sig.literal || '',
+      phonText: sig.phonetic,
       dmgText: `-${dmg}!`,
-      badgeText: '🐉 ALIENTO DEL DRAGÓN',
+      badgeText: battle.noAids ? '✓ COMPOSICIÓN CONFIRMADA · DRAGÓN' : '🐉 ALIENTO DEL DRAGÓN',
       toneWeapon: 'OVERDRIVE · ×1.5 daño y ×2 ₫ (2T)',
       toneColor: '#ffd24c',
       recipeTierId: sigTier.cur.id,
       enemyReplyTokens: [{ vi: 'Mạnh quá!', es: '¡qué poder!' }],
       speechMode,
+      showCardMeanings: true,
+      revealConfirm: !!battle.noAids,
       isCrit: true,
       onImpact: () => {
         if (!battle || battle.finished) return;
@@ -2229,7 +2334,7 @@
 
     const bRef = battle;
     const turnRef = battle.turn;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     const rates = computeRates();
     const playedIds = [...battle.slots];
     const activeWeak = getActiveWeakType(gym);
@@ -2255,6 +2360,7 @@
         // Gentle fizzle (no harsh quiz death spiral!)
         battle.mistakesInBattle += 1;
         state.stats.mistakes += 1;
+        playedIds.forEach(markMissedCard);
         battle.playerHp = Math.max(1, battle.playerHp - 5);
         playSfx('error');
         haptic([25, 25]);
@@ -2309,15 +2415,18 @@
         gym,
         cards: playedIds.map((id) => CARDS_MAP[id]).filter(Boolean),
         viText: exact.vi,
-        esText: speechMode === 'none' ? '' : exact.spoken,
-        phonText: speechMode === 'none' ? '' : exact.phonetic,
+        esText: exact.spoken,
+        literalText: exact.literal || '',
+        phonText: exact.phonetic,
         dmgText: `-${dmg}!`,
-        badgeText: isMissionHit ? `¡CRÍTICO ${rt.cur.name.toUpperCase()}!` : `${rt.cur.icon} ${rt.cur.name.toUpperCase()} · FUSIÓN`,
+        badgeText: battle.noAids ? '✓ COMPOSICIÓN CONFIRMADA' : (isMissionHit ? `¡CRÍTICO ${rt.cur.name.toUpperCase()}!` : `${rt.cur.icon} ${rt.cur.name.toUpperCase()} · FUSIÓN`),
         toneWeapon: resonanceTone ? `RESONANCIA ${DATA.TONES[resonanceTone].name.toUpperCase()} ×1.25` : `×${(exact.powerMult * rt.cur.mult).toFixed(2)}`,
         toneColor: isMissionHit ? '#ffd24c' : (mainToneInfo.glowColor || '#38e6b4'),
         recipeTierId: rt.cur.id,
         enemyReplyTokens: [{ vi: 'Câu hay!', es: '¡buena frase!' }],
         speechMode,
+        showCardMeanings: true,
+        revealConfirm: !!battle.noAids,
         isCrit: isMissionHit || !!resonanceTone,
         onImpact: () => {
           if (!battle || battle.finished) return;
@@ -2412,15 +2521,18 @@
       gym,
       cards: [card],
       viText: card.vi,
-      esText: speechMode === 'none' ? '' : card.spoken,
-      phonText: speechMode === 'none' ? '' : card.phonetic,
+      esText: card.spoken,
+      literalText: card.literal || '',
+      phonText: card.phonetic,
       dmgText: isShielded ? `🛡 -${dmg}` : `-${dmg}!`,
-      badgeText: isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : hasWeak ? '¡DÉBIL ×1.3!' : (DATA.TYPES[card.type]?.name || 'ATAQUE').toUpperCase(),
+      badgeText: battle.noAids ? '✓ PALABRA CONFIRMADA' : (isShielded ? 'ESCUDO · USA FRASE' : isMissionHit ? '¡OBJETIVO!' : hasWeak ? '¡DÉBIL ×1.3!' : (DATA.TYPES[card.type]?.name || 'ATAQUE').toUpperCase()),
       toneWeapon: `TONO ${(DATA.TONES[mainTone]?.name || 'NGANG').toUpperCase()}`,
       toneColor,
       recipeTierId: cardForge.lvl > 0 ? cardForge.id : 'copper',
       enemyReplyTokens: isShielded ? [{ vi: 'Chưa đủ!', es: '¡no basta!' }] : [{ vi: 'Ái!', es: '¡ay!' }],
       speechMode,
+      showCardMeanings: true,
+      revealConfirm: !!battle.noAids,
       isCrit: isMissionHit || hasWeak,
       onImpact: () => {
         if (!battle || battle.finished) return;
@@ -2467,7 +2579,7 @@
 
   function endPlayerAssault() {
     if (isBattleLocked()) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     if (battle.enemyHp <= 0) {
       checkVictory(gym);
       return;
@@ -2526,7 +2638,7 @@
     const picks = shuffled.slice(0, Math.min(3, shuffled.length));
     const answerIdx = Math.floor(Math.random() * picks.length);
     const answer = picks[answerIdx];
-    const hideEs = state.difficulty === 'maestro';
+    const hideEs = state.difficulty === 'maestro' || !!battle.noAids;
     return {
       kind: 'ear',
       prompt: hideEs ? '¡Escucha y elige la palabra vietnamita!' : '¡Choque de Oído! ¿Qué dijo el profesor?',
@@ -2535,8 +2647,9 @@
       answerIdx,
       answer,
       options: picks.map((c) => ({
+        id: c.id,
         label: hideEs ? c.vi : c.spoken,
-        sub: hideEs ? (DATA.TONES[c.tones[0]]?.name || '') : `${DATA.TONES[c.tones[0]]?.mark || ''} ${DATA.TONES[c.tones[0]]?.name || ''}`,
+        sub: hideEs ? '' : `${DATA.TONES[c.tones[0]]?.mark || ''} ${DATA.TONES[c.tones[0]]?.name || ''}`,
         tone: c.tones[0] || 'ngang',
         audio: c.audio,
         es: c.spoken,
@@ -2547,7 +2660,7 @@
 
   function startEnemyClash() {
     if (!battle || battle.finished) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
     battle.phase = 'clash';
     battle.slots = [];
@@ -2590,7 +2703,7 @@
 
   function resolveClashChoice(idx) {
     if (!battle || battle.finished || battle.phase !== 'clash' || !battle.clash || battle.clash.resolved) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     const cl = battle.clash;
     cl.resolved = true;
     stopClashHum();
@@ -2680,6 +2793,7 @@
     battle.streak = 0;
     battle.mistakesInBattle += 1;
     state.stats.mistakes += 1;
+    if (cl.kind === 'ear' && cl.answer && cl.answer.id) markMissedCard(cl.answer.id);
     playSfx('error');
     haptic([40, 25, 40]);
     animateSpriteHit('player-sprite', true);
@@ -2775,7 +2889,7 @@
       if (fill) fill.classList.toggle('frozen', isFrozen);
       if (isFrozen || battle.breakStunned || now < (battle.pauseUntil || 0)) return;
 
-      const gym = GYMS_MAP[battle.gymId];
+      const gym = getActiveEncounter();
       const bellSlow = 1 + (state.relics.goldBell || 0) * 0.14;
       const effectiveSec = Math.max(10, ((gym.atbSec || 14) + 5) * bellSlow);
       battle.enemyAtb = Math.min(100, battle.enemyAtb + (100 / (effectiveSec * 10)));
@@ -2867,21 +2981,33 @@
         if (!battle) return;
         battle.finished = 'win';
         state.stats.battlesWon += 1;
-        state.gymWins[gym.id] = (state.gymWins[gym.id] || 0) + 1;
+        const isSubboss = battle.mode === 'subboss';
+        const isLeague = battle.mode === 'league' || !!gym.isLeague;
+        if (isSubboss) {
+          state.subbossWins[gym.id] = (state.subbossWins[gym.id] || 0) + 1;
+        } else if (isLeague) {
+          state.leagueWins[gym.id] = (state.leagueWins[gym.id] || 0) + 1;
+        } else {
+          state.gymWins[gym.id] = (state.gymWins[gym.id] || 0) + 1;
+        }
         state.chestCharge = Math.min(3, (state.chestCharge || 0) + 1);
         recordQuestProgress('win', 1);
 
         const diff = DATA.DIFFICULTIES[state.difficulty] || DATA.DIFFICULTIES.desafio;
         const coinRelicMult = 1 + (state.relics.luckyCoin || 0) * 0.25;
         const vb = getVillageBonuses();
-        const firstTime = !state.badges.includes(gym.id);
+        const firstTime = isSubboss
+          ? (state.subbossWins[gym.id] || 0) === 1
+          : isLeague
+            ? !state.leagueCleared.includes(gym.id)
+            : !state.badges.includes(gym.id);
         const hpRatio = battle.playerHp / battle.playerMaxHp;
         let stars = 1;
         if (hpRatio >= 0.55) stars = 2;
         if (battle.mistakesInBattle === 0 || state.difficulty === 'maestro') stars = 3;
         if (battle.mistakesInBattle === 0) state.stats.perfectWins = (state.stats.perfectWins || 0) + 1;
-        const prevStars = state.gymStars[gym.id] || 0;
-        state.gymStars[gym.id] = Math.max(prevStars, stars);
+        const prevStars = !isSubboss && !isLeague ? (state.gymStars[gym.id] || 0) : 0;
+        if (!isSubboss && !isLeague) state.gymStars[gym.id] = Math.max(prevStars, stars);
         battle.earnedStars = stars;
         battle.firstTimeWin = firstTime;
 
@@ -2891,24 +3017,35 @@
         else if (hpRatio >= 0.3) rank = 'B';
         battle.duelRank = rank;
 
-        const mult = (firstTime ? 1.2 : 0.55) * diff.rewardMult;
+        const mult = (firstTime ? 1.2 : 0.6) * diff.rewardMult;
         const w = Math.round(gym.rewardWisdom * mult * vb.wisdomBattleMult);
         const d = Math.round(gym.rewardDong * mult * coinRelicMult);
         const e = Math.round(gym.rewardEssence * mult);
         state.wisdom += w;
         state.dong += d;
         state.essence += e;
-        if (firstTime) state.badges.push(gym.id);
+        if (!isSubboss && !isLeague && firstTime) state.badges.push(gym.id);
+        if (isLeague && firstTime) {
+          state.leagueCleared.push(gym.id);
+          if (state.leagueCleared.length >= 6) state.leagueChampion = true;
+        }
 
         const dropPool = (gym.dropPool && gym.dropPool.length ? gym.dropPool : gym.allowedCards).filter((id) => CARDS_MAP[id]);
-        const dropCount = 2 + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0) + (Math.random() < vb.doubleDropChance ? 1 : 0);
+        const dropCount = (isSubboss ? 1 : 2) + (state.relics.scholarSeal || 0) + (stars > prevStars && prevStars > 0 ? 1 : 0) + (Math.random() < vb.doubleDropChance ? 1 : 0);
         const drops = [];
         for (let i = 0; i < dropCount; i++) {
           drops.push(grantCardDrop(dropPool[Math.floor(Math.random() * dropPool.length)]));
         }
-        const matDrops = grantBattleMaterials(gym.order || 1);
+        const regionOrder = (GYMS_MAP[battle.regionId] && GYMS_MAP[battle.regionId].order) || gym.order || 1;
+        const matDrops = grantBattleMaterials(regionOrder);
+        if (isLeague && gym.rewardIngot) {
+          const iq = gym.rewardIngotQty || 1;
+          state.materials[gym.rewardIngot] = (state.materials[gym.rewardIngot] || 0) + iq;
+          matDrops.push({ id: gym.rewardIngot, qty: iq });
+        }
+        const winsCount = isSubboss ? state.subbossWins[gym.id] : isLeague ? state.leagueWins[gym.id] : state.gymWins[gym.id];
         battle.drops = drops;
-        battle.winRewards = { w, d, e, firstTime, wins: state.gymWins[gym.id], stars, rank, materials: matDrops };
+        battle.winRewards = { w, d, e, firstTime, wins: winsCount, stars, rank, materials: matDrops, isSubboss, isLeague };
         playSfx('victoryFanfare');
         setTimeout(() => playSfx('starPop'), 180);
         if (stars >= 2) setTimeout(() => playSfx('starPop'), 360);
@@ -3024,12 +3161,14 @@
       toast('🔥 Próximo golpe ×2 daño y rompe Escudo.');
     } else if (itemId === 'lantern') {
       state.items.lantern -= 1;
-      battle.hintRevealed = true;
-      battle.mistCleared = true;
+      if (!battle.noAids) {
+        battle.hintRevealed = true;
+        battle.mistCleared = true;
+      }
       if (battle.mission && battle.mission.kind === 'recipe') battle.lanternTargetId = battle.mission.recipe.cards[0];
       else if (battle.mission && battle.mission.kind === 'word') battle.lanternTargetId = battle.mission.card.id;
       playSfx('fusionReady');
-      toast('🏮 Pistas reveladas y 1.ª carta señalada.');
+      toast(battle.noAids ? '🏮 Modo Sin Ayudas: 1.ª carta iluminada (traducciones siguen ocultas).' : '🏮 Pistas reveladas y 1.ª carta señalada.');
     }
     haptic(15);
     persist();
@@ -3085,7 +3224,9 @@
       } else {
         FX.detachArena();
         battleMounted = false;
-        renderGymMap(main);
+        if (activeSubmapId === 'league') renderLeagueView(main);
+        else if (activeSubmapId && SUBMAPS_MAP[activeSubmapId]) renderSubmapView(main, activeSubmapId);
+        else renderGymMap(main);
       }
     } else if (currentTab === 'deck') {
       renderDeckView(main);
@@ -3162,7 +3303,7 @@
           }).join('')}
         </div>
         <span class="map-streak-pill" title="Racha diaria">🔥 D${state.dailyStreak.count || 1}</span>
-        <span class="map-stats-pill">★${totalStars}/18 · ${ownedCount}/36</span>
+        <span class="map-stats-pill">★${totalStars}/18 · ${ownedCount}/${DATA.CARDS.length}</span>
       </div>
 
       <div class="region-map" aria-label="Mapa de aventura de Vietnam">
@@ -3193,6 +3334,9 @@
         }).join('')}
 
         <button type="button" class="map-fab map-fab-left" id="btn-open-endless" title="Torneo del Dragón: oleadas infinitas">🐉 Torneo${state.endless.bestWave ? ` (O.${state.endless.bestWave})` : ''}</button>
+        <button type="button" class="map-fab map-fab-league ${isLeagueUnlocked() ? 'unlocked' : ''}" id="btn-open-league" title="Liga Dragón: 6 líderes potenciados sin ayudas">
+          🏆 Liga ${state.leagueCleared.length}/6
+        </button>
         <button type="button" class="map-fab map-fab-gacha" id="btn-open-gacha" title="Altar Gacha Diario Gratis: personajes y estilo">
           ⛩ Gacha${hasDailyGacha() ? '<span class="badge-dot"></span>' : ''}
         </button>
@@ -3208,23 +3352,28 @@
             <h2 class="boss-drawer-name">${selGym.order}. ${esc(selGym.name)}</h2>
             <span class="chip ${selCleared ? 'chip-jade' : selUnlocked ? 'chip-gold' : ''}">${selCleared ? `${'★'.repeat(selStars)} · ${selWins}v` : selUnlocked ? `HP ${selGym.hp}` : '🔒 Maestría'}</span>
           </div>
-          <div class="boss-drawer-sub">${esc(selGym.city)} · ATB ${selGym.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
+          ${(() => {
+            const sm = SUBMAPS_MAP[selGym.id];
+            const prog = getSubmapProgress(sm);
+            return `<div class="boss-drawer-sub">${esc(selGym.city)} · Etapas ${prog.done}/${prog.total} · ${weakInfo ? `Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
+            ${sm ? `<div class="boss-drawer-lore">${esc(sm.vocabFocus)}</div>` : ''}`;
+          })()}
           ${!selUnlocked && selGate.checks.length ? `
             <div class="gate-list">
               ${selGate.checks.map((c) => `<span class="gate-pill ${c.ok ? 'ok' : ''}">${esc(c.text)}</span>`).join('')}
             </div>
           ` : `
             <div class="gym-tags" style="margin-bottom:0">
+              <span class="chip chip-danger">Líder: Sin Ayudas</span>
               ${selGym.shield ? `<span class="chip chip-shield">🛡 Escudo</span>` : ''}
-              ${selGym.hideHints ? `<span class="chip chip-danger">Sin pistas</span>` : ''}
               ${selGym.trapRate > 0 ? `<span class="chip chip-gold">Tonos</span>` : ''}
               ${selGym.phase2 ? `<span class="chip chip-danger">2 Fases</span>` : ''}
             </div>
           `}
           <div class="boss-drawer-cta">
-            <span class="gym-rewards">+${selGym.rewardWisdom}✦ +${selGym.rewardDong}₫ · +${2 + (state.relics.scholarSeal || 0)} cop.</span>
+            <button type="button" class="btn btn-soft btn-sm" id="btn-map-review">📖 Repasar</button>
             <button type="button" class="btn ${selUnlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-map-fight" ${selUnlocked ? '' : 'disabled'}>
-              ${selCleared ? '↻ Repasar' : selUnlocked ? '⚔ ¡Desafiar!' : 'Bloqueado'}
+              ${selUnlocked ? '🗺️ Entrar al Submapa' : 'Bloqueado'}
             </button>
           </div>
         </div>
@@ -3240,7 +3389,13 @@
     });
 
     const fightBtn = document.getElementById('btn-map-fight');
-    if (fightBtn && selUnlocked) fightBtn.onclick = () => startBattle(selGym.id, 'gym');
+    if (fightBtn && selUnlocked) fightBtn.onclick = () => { playSfx('cardPick'); activeSubmapId = selGym.id; selectedStageId = null; render(); };
+
+    const revBtn = document.getElementById('btn-map-review');
+    if (revBtn) revBtn.onclick = () => openSubmapReviewModal(selGym.id);
+
+    const leagueBtn = document.getElementById('btn-open-league');
+    if (leagueBtn) leagueBtn.onclick = () => { playSfx('cardPick'); activeSubmapId = 'league'; render(); };
 
     const endBtn = document.getElementById('btn-open-endless');
     if (endBtn) endBtn.onclick = startEndlessBattle;
@@ -3250,6 +3405,299 @@
     const gachaBtn = document.getElementById('btn-open-gacha');
     if (gachaBtn) gachaBtn.onclick = () => openGachaModal('summon');
   }
+
+  function renderSubmapView(main, regionId) {
+    const sm = SUBMAPS_MAP[regionId];
+    if (!sm) { activeSubmapId = null; renderGymMap(main); return; }
+    const regionGym = GYMS_MAP[regionId];
+    const prog = getSubmapProgress(sm);
+    const stageObjs = sm.stages.map((st, idx) => {
+      const enc = st.kind === 'gym' ? GYMS_MAP[st.gymRef || st.id] : st;
+      const unlocked = isSubmapStageUnlocked(sm, idx);
+      const cleared = st.kind === 'gym' ? state.badges.includes(enc.id) : (state.subbossWins[enc.id] || 0) >= 1;
+      const wins = st.kind === 'gym' ? (state.gymWins[enc.id] || 0) : (state.subbossWins[enc.id] || 0);
+      return { st, enc, idx, unlocked, cleared, wins };
+    });
+
+    if (!selectedStageId || !stageObjs.some((s) => s.enc.id === selectedStageId)) {
+      const firstOpen = stageObjs.find((s) => s.unlocked && !s.cleared) || stageObjs[0];
+      selectedStageId = firstOpen.enc.id;
+    }
+    const sel = stageObjs.find((s) => s.enc.id === selectedStageId) || stageObjs[0];
+    const weakInfo = DATA.TYPES[sel.enc.weakType];
+    const missedInRegion = sm.reviewCards.filter((id) => (state.missedCards || {})[id] > 0).length;
+
+    main.innerHTML = `<div class="submap-screen">
+      <div class="submap-hero" style="background-image:linear-gradient(180deg, rgba(16,10,5,0.45), rgba(16,10,5,0.88)), url('${esc(sm.backdrop)}')">
+        <div class="submap-top-row">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-submap-back">← Mapa</button>
+          <span class="chip chip-gold">Etapas ${prog.done}/${prog.total}</span>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-submap-review">📖 Repasar${missedInRegion ? ` (${missedInRegion})` : ''}</button>
+        </div>
+        <div class="submap-titles">
+          <h2 class="submap-name">${regionGym.order}. ${esc(sm.name)}</h2>
+          <div class="submap-vi">${esc(sm.viName)}</div>
+        </div>
+        <p class="submap-lore">${esc(sm.lore)}</p>
+        <div class="submap-focus">🎯 ${esc(sm.vocabFocus)}</div>
+      </div>
+
+      <div class="submap-trail">
+        ${stageObjs.map((obj) => {
+          const isBoss = obj.st.kind === 'gym';
+          const isSel = obj.enc.id === sel.enc.id;
+          return `<button type="button" class="substage-node ${isBoss ? 'is-boss no-aids' : ''} ${obj.cleared ? 'cleared' : ''} ${!obj.unlocked ? 'locked' : ''} ${isSel ? 'selected' : ''}" data-pick-stage="${esc(obj.enc.id)}">
+            <div class="substage-portrait-wrap">
+              <img src="${esc(obj.enc.portrait)}" alt="${esc(obj.enc.name)}" />
+              <span class="substage-step">${obj.cleared ? '✓' : !obj.unlocked ? '🔒' : isBoss ? '👑' : obj.idx + 1}</span>
+            </div>
+            <div class="substage-info">
+              <div class="substage-name">${esc(obj.enc.name)}</div>
+              <div class="substage-role">${isBoss ? 'Líder Regional · Sin Ayudas' : esc(obj.enc.title)}</div>
+              <div class="substage-tags">
+                <span class="chip">HP ${obj.enc.hp}</span>
+                ${isBoss ? '<span class="chip chip-danger">Sin ayudas ni dibujos</span>' : '<span class="chip chip-jade">Con ayudas</span>'}
+                ${obj.wins > 0 ? `<span class="chip chip-gold">${obj.wins}v</span>` : ''}
+              </div>
+            </div>
+          </button>`;
+        }).join('')}
+      </div>
+
+      <section class="boss-drawer" aria-label="Rival seleccionado del submapa">
+        <img class="boss-drawer-img" src="${esc(sel.enc.portrait)}" alt="${esc(sel.enc.name)}" />
+        <div class="boss-drawer-info">
+          <div class="boss-drawer-head">
+            <h2 class="boss-drawer-name">${esc(sel.enc.name)}</h2>
+            <span class="chip ${sel.st.kind === 'gym' ? 'chip-danger' : 'chip-jade'}">${sel.st.kind === 'gym' ? 'SIN AYUDAS' : 'PRÁCTICA'}</span>
+          </div>
+          <div class="boss-drawer-sub">${esc(sel.enc.city)} · ATB ${sel.enc.atbSec}s ${weakInfo ? `· Débil: ${weakInfo.icon} ${esc(weakInfo.name)}` : ''}</div>
+          <div class="boss-drawer-lore">${sel.st.kind === 'gym'
+            ? 'Cartas en pergamino rústico sin dibujos ni traducciones. Al confirmar cada ataque se revela la composición real.'
+            : 'Entrenamiento previo con ilustraciones y ayudas para dominar el vocabulario de la región.'}</div>
+          <div class="boss-drawer-cta">
+            <span class="gym-rewards">+${sel.enc.rewardWisdom}✦ +${sel.enc.rewardDong}₫ · +${sel.enc.rewardEssence}◈</span>
+            <button type="button" class="btn ${sel.unlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" id="btn-stage-fight" ${sel.unlocked ? '' : 'disabled'}>
+              ${sel.unlocked ? '⚔ ¡Combatir!' : 'Vence al anterior'}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>`;
+
+    document.getElementById('btn-submap-back').onclick = () => { playSfx('cardPick'); activeSubmapId = null; render(); };
+    document.getElementById('btn-submap-review').onclick = () => openSubmapReviewModal(regionId);
+    main.querySelectorAll('[data-pick-stage]').forEach((btn) => {
+      btn.onclick = () => { playSfx('cardPick'); selectedStageId = btn.dataset.pickStage; render(); };
+    });
+    const fb = document.getElementById('btn-stage-fight');
+    if (fb && sel.unlocked) {
+      fb.onclick = () => startBattle(sel.enc.id, sel.st.kind === 'gym' ? 'gym' : 'subboss');
+    }
+  }
+
+  function renderLeagueView(main) {
+    const unlocked = isLeagueUnlocked();
+    const clearedCount = (state.leagueCleared || []).length;
+    main.innerHTML = `<div class="submap-screen league-screen">
+      <div class="league-banner">
+        <div class="submap-top-row">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-league-back">← Mapa</button>
+          <span class="chip chip-gold">🏆 ${clearedCount}/6</span>
+        </div>
+        <h2 class="league-title">Liga Dragón · Giải Đấu Rồng Việt</h2>
+        <p class="league-sub">Los 6 líderes regionales potenciados (HP ×1.65+, ATK ×1.3, Escudo y 2 Fases). <strong>Todas las batallas son Sin Ayudas</strong>: cartas rústicas en blanco sin dibujos y revelación completa al confirmar el ataque.</p>
+        ${state.leagueChampion ? '<div class="league-crown-badge">👑 ¡CAMPEÓN DE LA LIGA DRAGÓN!</div>' : !unlocked ? `<div class="league-lock-note">🔒 Consigue las 6 medallas regionales para desbloquear la Liga (${state.badges.length}/6).</div>` : ''}
+      </div>
+
+      <div class="league-grid">
+        ${(DATA.LEAGUE_BOSSES || []).map((b) => {
+          const cleared = (state.leagueCleared || []).includes(b.id);
+          const wins = (state.leagueWins || {})[b.id] || 0;
+          const ing = MATERIALS_MAP[b.rewardIngot];
+          return `<div class="league-card ${cleared ? 'cleared' : ''} ${!unlocked ? 'locked' : ''}">
+            <div class="league-card-top">
+              <img class="league-portrait" src="${esc(b.portrait)}" alt="${esc(b.name)}" />
+              <div class="league-meta">
+                <div class="league-boss-name">${esc(b.name)}</div>
+                <div class="league-boss-city">${esc(b.city)} · HP ${b.hp} · ATB ${b.atbSec}s</div>
+                <div class="gym-tags" style="margin:3px 0 0">
+                  <span class="chip chip-danger">Sin Ayudas</span>
+                  ${ing ? `<span class="chip mat-drop-chip"><img src="${esc(ing.img)}" alt="" />+${b.rewardIngotQty || 1}</span>` : ''}
+                  ${cleared ? `<span class="chip chip-jade">✓ ${wins}v</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="league-card-actions">
+              <button type="button" class="btn btn-soft btn-sm" data-league-review="${esc(b.regionId)}">📖 Repasar</button>
+              <button type="button" class="btn ${unlocked ? 'btn-arcade' : 'btn-soft'} btn-sm" data-league-fight="${esc(b.id)}" ${unlocked ? '' : 'disabled'}>
+                ${unlocked ? (cleared ? '↻ Revancha' : '⚔ Desafiar') : '🔒 Bloqueado'}
+              </button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+
+    document.getElementById('btn-league-back').onclick = () => { playSfx('cardPick'); activeSubmapId = null; render(); };
+    main.querySelectorAll('[data-league-review]').forEach((btn) => {
+      btn.onclick = () => openSubmapReviewModal(btn.dataset.leagueReview);
+    });
+    main.querySelectorAll('[data-league-fight]').forEach((btn) => {
+      btn.onclick = () => { if (unlocked) startBattle(btn.dataset.leagueFight, 'league'); };
+    });
+  }
+
+  function openSubmapReviewModal(regionId) {
+    const sm = SUBMAPS_MAP[regionId] || DATA.SUBMAPS[0];
+    if (!sm) return;
+    let tab = 'drill';
+    const poolIds = sm.reviewCards.filter((id) => CARDS_MAP[id]);
+    const recIds = sm.reviewRecipes.filter((id) => RECIPES_MAP[id]);
+    let drillCard = null;
+    let drillOptions = [];
+    let drillAnswered = null;
+
+    const pickDrill = () => {
+      const missedFirst = poolIds.filter((id) => (state.missedCards || {})[id] > 0);
+      const source = missedFirst.length && Math.random() < 0.7 ? missedFirst : poolIds;
+      const cid = source[Math.floor(Math.random() * source.length)] || DATA.CARDS[0].id;
+      drillCard = CARDS_MAP[cid];
+      const distractors = DATA.CARDS.filter((c) => c.id !== cid).sort(() => Math.random() - 0.5).slice(0, 3);
+      drillOptions = [drillCard, ...distractors].sort(() => Math.random() - 0.5);
+      drillAnswered = null;
+    };
+    pickDrill();
+
+    const draw = () => {
+      const missedCount = poolIds.filter((id) => (state.missedCards || {})[id] > 0).length;
+      if (tab === 'drill') {
+        openModal(`
+          <div class="modal-head">
+            <h3 class="modal-title">📖 Repaso · ${esc(sm.name)}</h3>
+            <button type="button" class="modal-close" id="btn-close-modal">✕</button>
+          </div>
+          <div class="review-tabs">
+            <button type="button" class="filter-pill active" id="rtab-drill">🧠 Práctica Sin Pistas</button>
+            <button type="button" class="filter-pill" id="rtab-gloss">📖 Glosario${missedCount ? ` (${missedCount})` : ''}</button>
+          </div>
+          <div class="review-drill-card">
+            ${drillAnswered ? `
+              <img class="review-reveal-img" src="assets/images/cards/${esc(drillCard.id)}.webp" alt="${esc(drillCard.spoken)}" />
+            ` : `
+              <div class="review-blank-wrap">
+                <img class="vc-blank-bg" src="assets/images/card_master_blank.webp" alt="" />
+                <div class="review-blank-vi">${esc(drillCard.vi)}</div>
+              </div>
+            `}
+            <div class="audio-row" style="justify-content:center;margin:8px 0">
+              <button type="button" class="audio-btn" id="rev-audio-norm">▶ Normal</button>
+              <button type="button" class="audio-btn slow" id="rev-audio-slow">🐢 Lento</button>
+            </div>
+            <div class="review-opt-grid">
+              ${drillOptions.map((op) => {
+                const isRight = op.id === drillCard.id;
+                const cls = drillAnswered ? (isRight ? 'correct' : op.id === drillAnswered ? 'wrong' : '') : '';
+                return `<button type="button" class="review-opt-btn ${cls}" data-rev-pick="${esc(op.id)}" ${drillAnswered ? 'disabled' : ''}>${esc(op.spoken)}</button>`;
+              }).join('')}
+            </div>
+            ${drillAnswered ? `
+              <div class="fb-detail" style="margin-top:8px;text-align:left">
+                <div><strong>${esc(drillCard.vi)}</strong> · ${esc(drillCard.spoken)}</div>
+                <div><strong>Literal:</strong> ${esc(drillCard.literal)}</div>
+                <div><strong>Pronunciación:</strong> ${esc(drillCard.phonetic)}</div>
+              </div>
+              <button type="button" class="btn btn-arcade btn-block" style="margin-top:8px" id="rev-next-btn">Siguiente palabra →</button>
+            ` : '<p class="review-hint">Elige el significado correcto antes de ver el dibujo y la traducción literal.</p>'}
+          </div>
+        `);
+      } else {
+        openModal(`
+          <div class="modal-head">
+            <h3 class="modal-title">📖 Glosario · ${esc(sm.name)}</h3>
+            <button type="button" class="modal-close" id="btn-close-modal">✕</button>
+          </div>
+          <div class="review-tabs">
+            <button type="button" class="filter-pill" id="rtab-drill">🧠 Práctica Sin Pistas</button>
+            <button type="button" class="filter-pill active" id="rtab-gloss">📖 Glosario${missedCount ? ` (${missedCount})` : ''}</button>
+          </div>
+          <div class="review-gloss-list">
+            ${poolIds.map((id) => {
+              const c = CARDS_MAP[id];
+              const missed = (state.missedCards || {})[id] || 0;
+              return `<div class="review-gloss-item ${missed ? 'is-missed' : ''}">
+                <img src="assets/images/cards/${esc(c.id)}.webp" alt="${esc(c.vi)}" />
+                <div class="rg-info">
+                  <div class="rg-top"><strong>${esc(c.vi)}</strong>${missed ? '<span class="missed-pill">⚠ Reforzar</span>' : ''}</div>
+                  <div class="rg-es">${esc(c.spoken)} · <em>Lit: ${esc(c.literal)}</em></div>
+                  <div class="rg-phon">🗣 ${esc(c.phonetic)}</div>
+                </div>
+                <div class="rg-audio">
+                  <button type="button" class="audio-btn" data-rg-audio="${esc(c.audio)}" data-rg-vi="${esc(c.vi)}" data-rg-rate="1">▶</button>
+                  <button type="button" class="audio-btn slow" data-rg-audio="${esc(c.audio)}" data-rg-vi="${esc(c.vi)}" data-rg-rate="0.72">🐢</button>
+                </div>
+              </div>`;
+            }).join('')}
+            ${recIds.length ? `<h4 class="rg-subhead">Frases clave (${recIds.length})</h4>` + recIds.map((id) => {
+              const r = RECIPES_MAP[id];
+              return `<div class="review-gloss-item is-phrase">
+                <div class="rg-info">
+                  <div class="rg-top"><strong>${esc(r.vi)}</strong></div>
+                  <div class="rg-es">${esc(r.spoken)} · <em>Lit: ${esc(r.literal)}</em></div>
+                </div>
+                <button type="button" class="audio-btn" data-rg-audio="${esc(r.audio)}" data-rg-vi="${esc(r.vi)}" data-rg-rate="1">▶</button>
+              </div>`;
+            }).join('') : ''}
+          </div>
+        `);
+      }
+
+      const closeBtn = document.getElementById('btn-close-modal');
+      if (closeBtn) closeBtn.onclick = closeModal;
+      const td = document.getElementById('rtab-drill');
+      const tg = document.getElementById('rtab-gloss');
+      if (td) td.onclick = () => { tab = 'drill'; draw(); };
+      if (tg) tg.onclick = () => { tab = 'gloss'; draw(); };
+
+      if (tab === 'drill') {
+        const na = document.getElementById('rev-audio-norm');
+        const sa = document.getElementById('rev-audio-slow');
+        if (na) na.onclick = () => playNeuralAudio(drillCard.audio, 1.0, na, drillCard.vi);
+        if (sa) sa.onclick = () => playNeuralAudio(drillCard.audio, 0.72, sa, drillCard.vi);
+        document.querySelectorAll('[data-rev-pick]').forEach((btn) => {
+          btn.onclick = () => {
+            if (drillAnswered) return;
+            drillAnswered = btn.dataset.revPick;
+            if (drillAnswered === drillCard.id) {
+              clearMissedCard(drillCard.id);
+              state.wisdom += 8;
+              state.dong += 5;
+              state.stats.practiceClicks = (state.stats.practiceClicks || 0) + 1;
+              recordQuestProgress('practice', 1);
+              playSfx('coin');
+              toast('✅ ¡Correcto! +8✦ +5₫');
+            } else {
+              markMissedCard(drillCard.id);
+              playSfx('error');
+              toast(`Era «${drillCard.spoken}»`);
+            }
+            playNeuralAudio(drillCard.audio, 1.0, null, drillCard.vi);
+            persist();
+            updateHud();
+            draw();
+          };
+        });
+        const nb = document.getElementById('rev-next-btn');
+        if (nb) nb.onclick = () => { pickDrill(); draw(); };
+      } else {
+        document.querySelectorAll('[data-rg-audio]').forEach((btn) => {
+          btn.onclick = () => playNeuralAudio(btn.dataset.rgAudio, Number(btn.dataset.rgRate || 1), btn, btn.dataset.rgVi);
+        });
+      }
+    };
+    draw();
+  }
+
 
   function renderVfxSvg(vfxType) {
     if (!vfxType) return '';
@@ -3281,7 +3729,7 @@
   }
 
   function mountBattleShell(main) {
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     main.innerHTML = `<div class="view-pad battle-pad">
       <div class="battle-pinned">
         <div class="battle-topbar">
@@ -3388,19 +3836,19 @@
 
   function patchBattleUI() {
     if (!battle || !battleMounted) return;
-    const gym = GYMS_MAP[battle.gymId];
+    const gym = getActiveEncounter();
     const activeWeak = getActiveWeakType(gym);
     const weakInfo = DATA.TYPES[activeWeak];
     const ePct = Math.max(0, Math.min(100, Math.round((battle.enemyHp / battle.enemyMaxHp) * 100)));
     const pPct = Math.max(0, Math.min(100, Math.round((battle.playerHp / battle.playerMaxHp) * 100)));
-    const hideHints = gym.hideHints && !battle.hintRevealed && !battle.mistCleared;
+    const hideHints = !!battle.noAids || (gym.hideHints && !battle.hintRevealed && !battle.mistCleared);
     const isFrozen = Date.now() < (battle.freezeUntil || 0);
     const isDragon = battle.dragonTurns > 0;
     const isClash = battle.phase === 'clash';
 
     // Topbar
     const cityChip = document.getElementById('battle-city-chip');
-    if (cityChip) cityChip.textContent = battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : gym.city;
+    if (cityChip) cityChip.textContent = battle.mode === 'endless' ? `🌊 Oleada ${battle.wave}` : battle.noAids ? `⚔ ${gym.city} · Sin Ayudas` : gym.city;
     const streakChip = document.getElementById('battle-streak-chip');
     if (streakChip) {
       streakChip.textContent = isClash ? '⚔ CHOQUE' : battle.breakStunned ? '💥 QUIEBRE' : `Racha ${battle.streak}`;
@@ -3467,7 +3915,7 @@
     const eStatus = document.getElementById('enemy-status');
     if (eStatus) {
       const chargeOrbs = [0, 1, 2].map((i) => `<span class="charge-orb ${i < battle.bossCharge ? 'lit' : ''}"></span>`).join('');
-      const weakTag = weakInfo ? `<span class="fh-tag weak-tag">Débil ${weakInfo.icon}</span>` : '';
+      const weakTag = weakInfo && !battle.noAids ? `<span class="fh-tag weak-tag">Débil ${weakInfo.icon}</span>` : '';
       eStatus.innerHTML = `${weakTag}${battle.phase2Active ? '<span class="fh-tag phase2">F2</span>' : ''}<span class="fh-tag"><span class="charge-orbs">${chargeOrbs}</span></span>`;
     }
 
@@ -3599,7 +4047,7 @@
           </div>
         </div>
         <h3 style="margin:2px 0;font-family:var(--font-display);font-size:18px;color:#0e3328">¡Victoria sobre ${esc(gym.name)}!</h3>
-        <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`}</p>
+        <p style="margin:2px 0 6px;font-size:11px;color:#3c544a">${rw.isSubboss ? `Subjefe vencido · ${rw.wins} vict.` : rw.isLeague ? (state.leagueChampion && state.leagueCleared.length === 6 && rw.firstTime ? '👑 ¡ERES CAMPEÓN DE LA LIGA DRAGÓN!' : `Liga Dragón · ${state.leagueCleared.length}/6 vencidos`) : (rw.firstTime ? `¡Ganaste la <strong>${esc(gym.badge)}</strong>!` : `${rw.wins} vict. · ${battle.parriesInBattle} parry · ${battle.breaksInBattle} quiebre`)}</p>
         <div class="reward-pop-row" style="display:flex;justify-content:center;gap:5px;margin-bottom:6px;flex-wrap:wrap">
           <span class="chip chip-gold">+${rw.w} ✦</span>
           <span class="chip chip-jade">+${rw.d} ₫</span>
@@ -3619,10 +4067,10 @@
           </button>`;
         }).join('')}</div>` : ''}
         ${keyHitsHtml}
-        <div style="display:flex;gap:6px;justify-content:center;margin-top:8px">
-          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">Mapa</button>
+        <div style="display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-primary btn-sm" id="btn-battle-exit">${battle.mode === 'league' ? '← Liga' : battle.mode === 'subboss' || battle.mode === 'gym' ? '← Submapa' : 'Mapa'}</button>
           <button type="button" class="btn btn-gold btn-sm" id="btn-battle-retry">↻ Revancha</button>
-          <button type="button" class="btn btn-arcade btn-sm" id="btn-battle-packs">Tienda</button>
+          <button type="button" class="btn btn-soft btn-sm" id="btn-win-review">📖 Repasar</button>
         </div>
       </div>`;
       bindKeyHits();
@@ -3673,9 +4121,10 @@
           patchBattleUI();
         };
       }
-      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-exit').onclick = () => { const bMode = battle.mode; const rId = battle.regionId; stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; if (bMode === 'league') activeSubmapId = 'league'; else if (rId && SUBMAPS_MAP[rId]) activeSubmapId = rId; render(); };
       document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
-      document.getElementById('btn-battle-packs').onclick = () => { stopBattleTicker(); battle = null; setTab('packs'); };
+      const wrb = document.getElementById('btn-win-review');
+      if (wrb) wrb.onclick = () => openSubmapReviewModal(battle.regionId || 'lan');
       return;
     }
 
@@ -3693,13 +4142,16 @@
         </div>
         ${drops.length ? `<div class="drop-list">${drops.map((dr) => `<span class="chip chip-jade">${dr.isNew ? `¡NUEVA! ${esc(dr.vi)}` : `+1 copia ${esc(dr.vi)}`}</span>`).join('')}</div>` : ''}
         ${keyHitsHtml}
-        <div style="display:flex;gap:8px;justify-content:center;margin-top:8px">
-          <button type="button" class="btn btn-soft btn-sm" id="btn-battle-exit">Mapa</button>
+        <div style="display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap">
+          <button type="button" class="btn btn-soft btn-sm" id="btn-battle-exit">${battle.mode === 'league' ? '← Liga' : '← Submapa'}</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btn-lose-review">📖 Repasar Submapa</button>
           <button type="button" class="btn btn-crimson btn-sm" id="btn-battle-retry">↻ Reintentar</button>
         </div>
       </div>`;
       bindKeyHits();
-      document.getElementById('btn-battle-exit').onclick = () => { stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; render(); };
+      document.getElementById('btn-battle-exit').onclick = () => { const bMode = battle.mode; const rId = battle.regionId; stopBattleTicker(); FX.detachArena(); hideCutin(); battleMounted = false; battle = null; if (bMode === 'league') activeSubmapId = 'league'; else if (rId && SUBMAPS_MAP[rId]) activeSubmapId = rId; render(); };
+      const lrb = document.getElementById('btn-lose-review');
+      if (lrb) lrb.onclick = () => openSubmapReviewModal(battle.regionId || 'lan');
       document.getElementById('btn-battle-retry').onclick = () => startBattle(gym.id, battle.mode);
       return;
     }
@@ -3780,13 +4232,15 @@
     let promptAudio = '';
     let promptFallback = '';
     if (m && m.kind === 'recipe' && m.recipe) {
-      promptLabel = m.audioOnly ? `🎧 OBJETIVO (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
-      promptText = m.audioOnly ? 'Escucha y arma la frase (o juega libre):' : `«${m.recipe.spoken}»`;
+      const blind = m.audioOnly || !!battle.noAids;
+      promptLabel = blind ? `🎧 SIN AYUDAS (${m.recipe.cards.length}) · ×1.75` : `✨ OBJETIVO (${m.recipe.cards.length}) · ×1.75`;
+      promptText = blind ? 'Escucha y forma la frase vietnamita:' : `«${m.recipe.spoken}»`;
       promptAudio = m.recipe.audio;
       promptFallback = m.recipe.vi;
     } else if (m && m.kind === 'word' && m.card) {
-      promptLabel = m.audioOnly ? '🎧 OBJETIVO · ×1.6' : '📜 OBJETIVO · ×1.6';
-      promptText = m.audioOnly ? 'Escucha la carta débil (o ataca libre):' : `Golpea con «${m.card.spoken}»`;
+      const blind = m.audioOnly || !!battle.noAids;
+      promptLabel = blind ? '🎧 SIN AYUDAS · ×1.6' : '📜 OBJETIVO · ×1.6';
+      promptText = blind ? 'Escucha y juega la carta exacta:' : `Golpea con «${m.card.spoken}»`;
       promptAudio = m.card.audio;
       promptFallback = m.card.vi;
     }
@@ -3844,6 +4298,7 @@
         return renderWordCard(card, {
           selectedIdx,
           hideHint: hideHints,
+          noAids: !!battle.noAids,
           inBattle: true,
           lanternHighlight: battle.lanternTargetId === cid,
           weakHit: card.type === activeWeak,
@@ -4521,7 +4976,7 @@
       <div class="section-head">
         <div>
           <h2 class="section-title">Mi Mazo</h2>
-          <p class="section-sub">${ownedCount}/36 cartas · ⭐ Favorita da +15% daño de tipo y +2₫</p>
+          <p class="section-sub">${ownedCount}/${DATA.CARDS.length} cartas · ⭐ Favorita da +15% daño de tipo y +2₫</p>
         </div>
       </div>
 
@@ -4557,7 +5012,7 @@
       <div class="section-head">
         <div>
           <h2 class="section-title">Frases &amp; Fusión</h2>
-          <p class="section-sub">${state.discoveredRecipes.length}/24 frases descubiertas · Combina palabras en orden</p>
+          <p class="section-sub">${state.discoveredRecipes.length}/${DATA.RECIPES.length} frases descubiertas · Combina palabras en orden</p>
         </div>
       </div>
 
@@ -5297,7 +5752,7 @@
       <div class="section-head">
         <div>
           <h2 class="section-title">Tienda &amp; Ajustes</h2>
-          <p class="section-sub">Colección: ${ownedCount}/36 cartas · ${state.stats.mergesDone || 0} fusiones ★ · Guardado local</p>
+          <p class="section-sub">Colección: ${ownedCount}/${DATA.CARDS.length} cartas · ${state.stats.mergesDone || 0} fusiones ★ · Guardado local</p>
         </div>
       </div>
 
@@ -5407,7 +5862,7 @@
           <button type="button" class="btn btn-crimson btn-sm" id="btn-reset-save">Reiniciar</button>
         </div>
       </section>
-      <div class="version-stamp">VietCards Dojo · Versión 7.0 · Aldea, Forja, Cine Anime &amp; Madera Tallada</div>
+      <div class="version-stamp">VietCards Dojo · Versión 8.0 · Crónicas, Submapas &amp; Liga Dragón</div>
     </div>`;
 
     document.getElementById('btn-open-roulette').onclick = openRouletteModal;
